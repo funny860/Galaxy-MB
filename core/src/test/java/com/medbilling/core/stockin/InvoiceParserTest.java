@@ -59,4 +59,15 @@ public class InvoiceParserTest {
                 .extracting(RowError::display).containsExactly(
                         "Could not find the header row. Needed columns: Item name, Batch, Expiry, Qty, MRP, GST %");
     }
+
+    @Test
+    void rateWithMoreThanTwoDecimalsRoundsToPaise() {   // rate after scheme, or worked out by a formula
+        ParsedInvoice p = InvoiceParser.parseCsv(new StringReader("""
+                Item Name,Batch,Exp,Qty,MRP,Rate,GST %
+                DOLO 650 TAB,DL1,08/27,10,30.20,21.4286,5
+                CEFIX 200 TAB,CF1,03/27,5,109.00,26.96428571,5
+                """));
+        assertThat(p.errors()).isEmpty();
+        assertThat(p.rows()).extracting(InvoiceRow::rate).containsExactly(Money.ofPaise(2143), Money.ofPaise(2696));
+    }
 }

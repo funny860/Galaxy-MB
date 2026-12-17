@@ -7,6 +7,8 @@ import com.medbilling.core.stock.Expiry;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -136,7 +138,7 @@ public final class InvoiceParser {
             throw new IllegalArgumentException("MRP must be more than 0");
         }
         String rateText = cell(cells, columns, Column.RATE);
-        Money rate = rateText.isEmpty() ? Money.ZERO : money(rateText, "rate");
+        Money rate = rateText.isEmpty() ? Money.ZERO : money(toPaise(rateText), "rate");
 
         int gst;
         if (columns.containsKey(Column.GST)) {
@@ -160,6 +162,15 @@ public final class InvoiceParser {
             throw new IllegalArgumentException(what + " '" + text + "' not understood");
         }
         return Integer.parseInt(t.replaceAll("\\.0+$", ""));
+    }
+
+    /** A rate like {@code 21.4286} rounded half up to paise; anything else is left for {@link #money} to judge. */
+    private static String toPaise(String text) {
+        String t = text.replace(",", "").replace(" ", "");
+        if (!t.matches("\\d+\\.\\d{3,}")) {
+            return text;
+        }
+        return new BigDecimal(t).setScale(2, RoundingMode.HALF_UP).toPlainString();
     }
 
     private static Money money(String text, String what) {
