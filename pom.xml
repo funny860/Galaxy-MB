@@ -12,6 +12,7 @@
 
   <modules>
     <module>core</module>
+    <module>desktop</module>
   </modules>
 
   <properties>
@@ -28,6 +29,7 @@
     <testfx.version>4.0.18</testfx.version>
     <poi.version>6.0.1</poi.version>
     <gson.version>2.15.0</gson.version>
+    <ikonli.version>12.4.0</ikonli.version>
 
     <surefire.version>3.7.0</surefire.version>
     <compiler-plugin.version>3.16.0</compiler-plugin.version>
@@ -71,6 +73,16 @@
         <groupId>org.openjfx</groupId>
         <artifactId>javafx-controls</artifactId>
         <version>${javafx.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.kordamp.ikonli</groupId>
+        <artifactId>ikonli-javafx</artifactId>
+        <version>${ikonli.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.kordamp.ikonli</groupId>
+        <artifactId>ikonli-feather-pack</artifactId>
+        <version>${ikonli.version}</version>
       </dependency>
       <dependency>
         <groupId>org.junit.jupiter</groupId>

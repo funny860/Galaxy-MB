@@ -1,0 +1,401 @@
+/* MedBilling look. Every colour, font and size lives here; Java only sets style classes. */
+
+.root {
+    -mb-foil: #E8EDEB;
+    -mb-sheet: #FFFFFF;
+    -mb-ink: #1D2B27;
+    -mb-muted: #56665F;
+    -mb-line: #D2DBD7;
+    -mb-green: #0B7A4B;
+    -mb-green-dark: #08603A;
+    -mb-green-tint: #E3F2EA;
+    -mb-red: #B3261E;
+    -mb-red-tint: #FBE9E7;
+    -mb-amber: #8A5A00;
+    -mb-amber-tint: #FFF3D6;
+
+    -fx-font-family: "Atkinson Hyperlegible Next";
+    -fx-font-size: 16px;
+    -fx-background-color: -mb-foil;
+    -fx-text-fill: -mb-ink;
+    -fx-focus-color: -mb-green;
+    -fx-faint-focus-color: transparent;
+    -fx-accent: -mb-green;
+    -fx-base: #F4F7F6;
+    -fx-text-base-color: -mb-ink;
+    -fx-text-background-color: -mb-ink;
+}
+
+.root.large-text {
+    -fx-font-size: 20px;
+}
+
+/* Text */
+
+.label, .text {
+    -fx-text-fill: -mb-ink;
+}
+
+.muted {
+    -fx-text-fill: -mb-muted;
+}
+
+.semibold {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.title {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 1.375em;
+}
+
+.item-name {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 1.0625em;
+}
+
+.amount-due {
+    -fx-font-size: 2.5em;
+}
+
+/* Controls: large enough for a finger */
+
+.button, .toggle-button, .text-field, .combo-box, .date-picker, .spinner {
+    -fx-min-height: 2.75em;
+    -fx-background-radius: 0.5em;
+}
+
+.button, .toggle-button {
+    -fx-padding: 0 1em;
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-text-fill: -mb-ink;
+    -fx-cursor: hand;
+}
+
+.button:hover, .toggle-button:hover {
+    -fx-background-color: -mb-green, -mb-sheet;
+}
+
+.button:focused, .toggle-button:focused, .text-field:focused {
+    -fx-background-color: -mb-green, -mb-sheet;
+    -fx-background-insets: 0, 2;
+}
+
+.button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.text-field {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-padding: 0 0.75em;
+    -fx-prompt-text-fill: -mb-muted;
+}
+
+.primary {
+    -fx-background-color: -mb-green;
+    -fx-background-insets: 0;
+    -fx-text-fill: white;
+    -fx-font-family: "Atkinson Hyperlegible Next";
+    -fx-font-weight: bold;
+}
+
+.primary:hover, .primary:focused {
+    -fx-background-color: -mb-green-dark;
+    -fx-background-insets: 0;
+}
+
+.primary .icon {
+    -fx-icon-color: white;
+    -fx-fill: white;
+}
+
+.danger {
+    -fx-background-color: -mb-red, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-text-fill: -mb-red;
+}
+
+.danger:hover, .danger:focused {
+    -fx-background-color: -mb-red, -mb-red-tint;
+}
+
+.danger .icon {
+    -fx-icon-color: -mb-red;
+    -fx-fill: -mb-red;
+}
+
+/* Rail */
+
+.rail {
+    -fx-background-color: -mb-sheet;
+    -fx-border-color: transparent -mb-line transparent transparent;
+    -fx-padding: 1em 0.625em;
+    -fx-spacing: 0.375em;
+    -fx-alignment: top-center;
+    -fx-pref-width: 7em;
+    -fx-min-width: 7em;
+}
+
+.logo {
+    -fx-background-color: -mb-green;
+    -fx-background-radius: 0.75em;
+    -fx-min-width: 3em;
+    -fx-min-height: 3em;
+    -fx-max-width: 3em;
+    -fx-max-height: 3em;
+}
+
+.logo-cross {
+    -fx-fill: white;
+}
+
+.rail-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0.75em;
+    -fx-padding: 0.5em 0.25em;
+    -fx-min-width: 5.75em;
+    -fx-pref-width: 5.75em;
+    -fx-min-height: 4.5em;
+}
+
+.rail-button:hover {
+    -fx-background-color: -mb-foil;
+}
+
+.rail-button:focused {
+    -fx-background-color: -mb-green, -mb-foil;
+    -fx-background-insets: 0, 2;
+}
+
+.rail-button:selected {
+    -fx-background-color: -mb-green-tint;
+}
+
+.rail-button:selected:focused {
+    -fx-background-color: -mb-green, -mb-green-tint;
+}
+
+.rail-button .rail-label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-ink;
+}
+
+.rail-button:selected .rail-label {
+    -fx-text-fill: -mb-green-dark;
+}
+
+.rail-button:selected .icon {
+    -fx-icon-color: -mb-green-dark;
+    -fx-fill: -mb-green-dark;
+}
+
+.rail .muted {
+    -fx-font-size: 0.75em;
+}
+
+/* Keycap */
+
+.key {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 0.6875em;
+    -fx-text-fill: -mb-muted;
+    -fx-background-color: -mb-line, white;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+}
+
+/* Surfaces */
+
+.sheet {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.875em;
+    -fx-padding: 1em;
+}
+
+.receipt {
+    -fx-background-color: -mb-line, white;
+    -fx-background-insets: 0, 1;
+    -fx-padding: 1em;
+}
+
+.receipt .label, .receipt .text {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.hint {
+    -fx-border-color: -mb-line;
+    -fx-border-style: segments(6, 4);
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-padding: 1em;
+    -fx-text-fill: -mb-muted;
+}
+
+.hint .label {
+    -fx-text-fill: -mb-muted;
+}
+
+.drag-over {
+    -fx-border-color: -mb-green;
+    -fx-border-style: segments(6, 4);
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-background-color: -mb-green-tint;
+    -fx-background-radius: 0.75em;
+}
+
+/* Open bills */
+
+.bill-chip {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 999;
+    -fx-padding: 0 0.25em 0 1em;
+}
+
+.bill-chip:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+}
+
+.bill-chip:selected .label {
+    -fx-text-fill: -mb-green-dark;
+}
+
+.bill-chip-close {
+    -fx-background-color: transparent;
+    -fx-background-radius: 999;
+    -fx-min-width: 2.25em;
+    -fx-min-height: 2.25em;
+    -fx-padding: 0;
+}
+
+.bill-chip-close:hover {
+    -fx-background-color: -mb-red-tint;
+}
+
+/* Bill lines */
+
+.stepper .button {
+    -fx-min-width: 2.75em;
+    -fx-padding: 0;
+}
+
+.line-qty {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-alignment: center;
+    -fx-min-width: 4em;
+}
+
+.line-discount {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.line-remove {
+    -fx-background-color: transparent;
+}
+
+.line-remove:hover {
+    -fx-background-color: -mb-red-tint;
+}
+
+/* Money */
+
+.money {
+    -fx-alignment: baseline-right;
+    -fx-spacing: 0;
+}
+
+.money .sign, .money .rupee {
+    -fx-font-family: "Atkinson Hyperlegible Next";
+}
+
+.money .digits {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.amount-due .rupee, .amount-due .sign {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.amount-due .digits {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+}
+
+/* Tags and messages */
+
+.rx-tag {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.75em;
+}
+
+.expiry-soon {
+    -fx-text-fill: -mb-amber;
+    -fx-background-color: -mb-amber-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+}
+
+.message {
+    -fx-wrap-text: true;
+    -fx-padding: 0.5em 0.75em;
+    -fx-background-radius: 0.5em;
+}
+
+.message.ok {
+    -fx-text-fill: -mb-green-dark;
+    -fx-background-color: -mb-green-tint;
+}
+
+.message.error {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+}
+
+.missing, .missing:focused {
+    -fx-border-color: -mb-red;
+    -fx-border-width: 2;
+    -fx-border-radius: 0.5em;
+}
+
+.counter-cell {
+    -fx-padding: 0.75em 1em;
+}
+
+/* Icons */
+
+.icon {
+    -fx-icon-color: -mb-muted;
+    -fx-icon-size: 18;
+    -fx-fill: -mb-muted;
+}
+
+.large-text .icon {
+    -fx-icon-size: 22;
+}
+
+/* Lists and tables */
+
+.list-view, .table-view {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.5em;
+}
+
+.list-cell:filled:selected, .table-row-cell:filled:selected {
+    -fx-background-color: -mb-green-tint;
+}
+
+.list-cell:filled:selected .label, .table-row-cell:filled:selected .text {
+    -fx-text-fill: -mb-ink;
+    -fx-fill: -mb-ink;
+}
