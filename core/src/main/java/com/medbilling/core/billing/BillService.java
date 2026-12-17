@@ -8,6 +8,7 @@ import com.medbilling.core.db.Timestamps;
 import com.medbilling.core.money.Money;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
+import com.medbilling.core.stock.Expiry;
 import com.medbilling.core.stock.StockException;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -36,7 +37,10 @@ public final class BillService {
         this.clock = clock;
     }
 
-    /** Saves the draft as a bill: takes the stock, numbers it and remembers the customer, all or nothing. */
+    /**
+     * Saves the draft as a bill under the draft's id: takes the stock, numbers it, remembers the customer and
+     * removes the stored open bill, all or nothing.
+     */
     public Bill finalizeBill(BillDraft draft) {
         if (draft.isEmpty()) {
             throw new IllegalStateException("Bill is empty");
@@ -46,6 +50,13 @@ public final class BillService {
             throw new IllegalStateException("Missing: " + String.join(", ", missing));
         }
         List<BillLine> lines = draft.lines();
+        LocalDate today = LocalDate.now(clock);
+        for (BillLine line : lines) {
+            if (Expiry.isExpired(line.expiry(), today)) {
+                throw new StockException("Batch " + line.batchNo() + " expired (Exp " + Expiry.format(line.expiry())
+                        + ")");
+            }
+        }
         LocalDateTime createdAt = Timestamps.now(clock);
         return db.inTransaction(c -> {
             for (BillLine line : lines) {
@@ -57,9 +68,13 @@ public final class BillService {
             }
             String fy = BillNumbers.financialYear(createdAt.toLocalDate());
             String billNo = BillNumbers.format(fy, Sequences.next(c, "bill:" + fy));
-            Bill bill = new Bill(UUID.randomUUID(), billNo, createdAt, draft.customerPhone(), draft.customerName(),
+            Bill bill = new Bill(draft.id(), billNo, createdAt, draft.customerPhone(), draft.customerName(),
                     draft.prescription(), lines, BillCalculator.calculate(lines), false);
             insert(c, bill);
+            try (PreparedStatement s = c.prepareStatement("DELETE FROM drafts WHERE id = ?")) {
+                s.setString(1, draft.id().toString());
+                s.executeUpdate();
+            }
             if (!bill.customerPhone().isEmpty()) {
                 customers.remember(bill.customerPhone(), bill.customerName());
             }

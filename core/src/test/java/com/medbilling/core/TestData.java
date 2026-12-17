@@ -6,6 +6,7 @@ import com.medbilling.core.money.Money;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -37,6 +38,40 @@ public final class TestData {
     /** Inserts a batch with purchase rate zero; {@code yyyyMm} like {@code 2027-08}. */
     public static Batch batch(BatchRepository repo, Product p, String batchNo, String yyyyMm, long mrpPaise, int units) {
         return repo.insert(p.id(), batchNo, YearMonth.parse(yyyyMm), Money.ofPaise(mrpPaise), Money.ZERO, units);
+    }
+
+    /** A clock tests can move forward. */
+    public static final class MutableClock extends Clock {
+        private Instant now;
+        private final ZoneId zone;
+
+        public MutableClock(Clock start) {
+            this(start.instant(), start.getZone());
+        }
+
+        private MutableClock(Instant now, ZoneId zone) {
+            this.now = now;
+            this.zone = zone;
+        }
+
+        public void advance(Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return zone;
+        }
+
+        @Override
+        public Clock withZone(ZoneId newZone) {
+            return new MutableClock(now, newZone);
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
     }
 
     private static UUID id(int n) {

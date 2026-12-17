@@ -134,4 +134,14 @@ class BillServiceTest {
         assertThat(bills.billsOn(TODAY)).extracting(Bill::billNo).containsExactly("26-27/000001", "26-27/000002");
         assertThat(bills.billsOn(TODAY.plusDays(1))).isEmpty();
     }
+
+    @Test
+    void batchThatExpiredWhileOnHoldIsRefused() {
+        Clock nov30 = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneId.of("Asia/Kolkata"));
+        Batch e1 = batch(batches, DOLO, "E1", "2026-11", 3020, 10);
+        BillDraft d = new BillDraft(batches, nov30);
+        d.addBatch(DOLO, e1, 10);
+        assertThatThrownBy(() -> bills.finalizeBill(d)).hasMessage("Batch E1 expired (Exp 11/26)");
+        assertThat(batches.findById(e1.id()).orElseThrow().unitsInStock()).isEqualTo(10);
+    }
 }
