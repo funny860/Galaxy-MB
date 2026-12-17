@@ -62,8 +62,17 @@ xvfb-run -a -s "-screen 0 1600x1200x24" mvn -pl desktop -am verify -Dtest=Screen
 - Anywhere you choose: start Java with `-Dmedbilling.home=<folder>`
 
 That folder holds `medbilling.db`, which has all bills, stock and settings. Its `backups` folder holds one copy
-per day, named like `medbilling-2026-12-17.db`. To go back to a backup, close the app and copy the backup over
-`medbilling.db`.
+per day, named like `medbilling-2026-12-17.db`.
+
+To go back to a backup on a shop with **one counter**, close the app and copy the backup over `medbilling.db`.
+
+On a shop with **more than one counter**, don't copy a backup in by hand. An older copy would hand out bill
+numbers that were already used, and the counters would stop syncing.
+
+- A joined counter that lost its data starts again from a fresh install and joins the main counter again. The
+  bills it had already sent are safe on the main counter.
+- If the main counter loses its data, leave the other counters and the backups as they are, and get help before
+  restoring anything. The app has no safe way yet to bring a main counter back from a backup.
 
 ## Invoice files for stock in
 
