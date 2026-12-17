@@ -227,4 +227,35 @@ class SyncTest {
             assertThat(drafts).isZero();
         }
     }
+
+    /** The status line the main counter answers a raw request with, or the read timing out. */
+    private String statusFor(String request) throws IOException {
+        try (java.net.Socket socket = new java.net.Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(5000);
+            socket.getOutputStream().write(request.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            return new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream(),
+                    java.nio.charset.StandardCharsets.US_ASCII)).readLine();
+        }
+    }
+
+    @Test
+    void aHugeRequestIsRefusedBeforeItIsRead() throws IOException {
+        assertThat(statusFor("POST /sync HTTP/1.1\r\nHost: main\r\nContent-Length: 4000000000\r\n\r\n"))
+                .startsWith("HTTP/1.1 413");
+        String chunk = "x".repeat(4096);
+        StringBuilder chunked = new StringBuilder("POST /join HTTP/1.1\r\nHost: main\r\n"
+                + "Transfer-Encoding: chunked\r\n\r\n");
+        for (int i = 0; i < 40; i++) {   // 160 KB with no length given: far more than a join ever sends
+            chunked.append(Integer.toHexString(chunk.length())).append("\r\n").append(chunk).append("\r\n");
+        }
+        chunked.append("0\r\n\r\n");
+        assertThat(statusFor(chunked.toString())).startsWith("HTTP/1.1 413");
+    }
+
+    @Test
+    void aSlowRequestHasATimeLimit() {
+        assertThat(SyncServer.class).isNotNull();
+        assertThat(System.getProperty("sun.net.httpserver.maxReqTime")).isEqualTo("30");
+    }
 }

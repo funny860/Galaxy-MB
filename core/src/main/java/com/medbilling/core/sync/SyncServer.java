@@ -31,6 +31,19 @@ import javax.crypto.SecretKey;
  * request and reply is sealed with the shop key; refusals come back as plain text.
  */
 public final class SyncServer {
+    /** A join or copy request is a few hundred bytes; a sync request is at most one batch of changes. */
+    static final int SMALL_REQUEST = 64 * 1024;
+    static final int SYNC_REQUEST = 16 * 1024 * 1024;
+    static final String TOO_LARGE = "The request is too large.";
+
+    static {
+        // A peer that sends its request a few bytes at a time would hold a worker for good; give up after 30 s.
+        // Read once by the JDK's HTTP server, so this must be set before the first server is made.
+        if (System.getProperty("sun.net.httpserver.maxReqTime") == null) {
+            System.setProperty("sun.net.httpserver.maxReqTime", "30");
+        }
+    }
+
     public static final int HTTP_PORT = 47800;
     public static final int DISCOVERY_PORT = 47801;
     static final int BATCH = 500;
@@ -149,9 +162,28 @@ public final class SyncServer {
         }
     }
 
+    /** The request body, read only up to the limit: anyone on the shop network can send one, key or not. */
+    private static byte[] readBody(HttpExchange ex, int limit) throws IOException {
+        String length = ex.getRequestHeaders().getFirst("Content-Length");
+        if (length != null) {
+            try {
+                if (Long.parseLong(length.strip()) > limit) {
+                    throw new Refused(413, TOO_LARGE);
+                }
+            } catch (NumberFormatException e) {
+                throw new Refused(400, TOO_LARGE);
+            }
+        }
+        byte[] body = ex.getRequestBody().readNBytes(limit + 1);
+        if (body.length > limit) {
+            throw new Refused(413, TOO_LARGE);
+        }
+        return body;
+    }
+
     private void handle(HttpExchange ex, String purpose, Answer answer) {
         try {
-            byte[] body = ex.getRequestBody().readAllBytes();
+            byte[] body = readBody(ex, "sync".equals(purpose) ? SYNC_REQUEST : SMALL_REQUEST);
             SecretKey key = keys.get(settings.get("counter.shop_key", ""));
             if (key == null) {
                 throw new Refused(403, new WrongKeyException().getMessage());
