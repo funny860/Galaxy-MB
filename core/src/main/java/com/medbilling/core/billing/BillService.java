@@ -163,7 +163,8 @@ public final class BillService {
         return lines;
     }
 
-    private static void insert(Connection c, Bill bill) throws SQLException {
+    /** Writes the bill's rows and nothing else: no stock, no log. Call inside a transaction. */
+    public static void insert(Connection c, Bill bill) throws SQLException {
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO bills (id, bill_no, created_at, customer_phone, customer_name, patient_name,
                   patient_address, doctor_name, doctor_address, payable_paise)
