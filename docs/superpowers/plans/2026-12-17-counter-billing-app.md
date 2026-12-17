@@ -49,7 +49,7 @@ core/src/main/java/com/medbilling/core/
   stockin/   PackInfo, PackParser, InvoiceRow, RowError, ParsedInvoice, InvoiceCsvParser,
              PreviewLine, StockInPreview, StockInService
   billing/   Prescription, BillLine, LineAmounts, GstSlab, BillTotals, BillCalculator,
-             BillDraft, Bill, BillNumbers, BillService
+             BillDraft, Bill, BillNumbers, BillService, Reservations, DraftBook
   register/  RegisterEntry, ScheduleRegister
   settings/  ShopProfile, SettingsRepository
   print/     ReceiptFormatter, EscPos, PrinterOutput, PrintFailedException,
@@ -81,7 +81,7 @@ desktop/src/test/java/com/medbilling/desktop/  FakePrintGateway, one TestFX test
   - `final class Sequences`: `static long next(Connection c, String name)` (first call returns 1)
   - `TestData.CLOCK` (`Clock`), `TestData.TODAY` (`LocalDate` 2026-12-17)
 
-- [ ] **Step 1: Write the build files.** Parent `pom.xml` (packaging `pom`, module `core` only for now; `desktop` is added in Task 15) with the Global Constraints versions in `<properties>`, `dependencyManagement` for every library, and `pluginManagement` for compiler (release 21) and surefire. `core/pom.xml`: sqlite-jdbc, commons-csv, zxing core + javase; junit-jupiter and assertj-core in test scope; `maven-jar-plugin` with goal `test-jar`. Add `target/` to `.gitignore`.
+- [ ] **Step 1: Write the build files.** Parent `pom.xml` (packaging `pom`, module `core` only for now; `desktop` is added in Task 16) with the Global Constraints versions in `<properties>`, `dependencyManagement` for every library, and `pluginManagement` for compiler (release 21) and surefire. `core/pom.xml`: sqlite-jdbc, commons-csv, zxing core + javase; junit-jupiter and assertj-core in test scope; `maven-jar-plugin` with goal `test-jar`. Add `target/` to `.gitignore`.
 
 - [ ] **Step 2: Write the schema** `core/src/main/resources/db/V1__init.sql`:
 
@@ -123,6 +123,15 @@ CREATE TABLE bill_lines (
   units INTEGER NOT NULL, pack_size INTEGER NOT NULL, unit TEXT NOT NULL,
   mrp_paise INTEGER NOT NULL, gst_bp INTEGER NOT NULL, discount_bp INTEGER NOT NULL,
   schedule TEXT NOT NULL, PRIMARY KEY (bill_id, line_no));
+CREATE TABLE drafts (
+  id TEXT PRIMARY KEY, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '', customer_name TEXT NOT NULL DEFAULT '',
+  patient_name TEXT NOT NULL DEFAULT '', patient_address TEXT NOT NULL DEFAULT '',
+  doctor_name TEXT NOT NULL DEFAULT '', doctor_address TEXT NOT NULL DEFAULT '');
+CREATE TABLE draft_lines (
+  draft_id TEXT NOT NULL REFERENCES drafts(id) ON DELETE CASCADE, line_no INTEGER NOT NULL,
+  product_id TEXT NOT NULL REFERENCES products(id), batch_id TEXT NOT NULL REFERENCES batches(id),
+  units INTEGER NOT NULL, discount_bp INTEGER NOT NULL, PRIMARY KEY (draft_id, line_no));
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE sequences (name TEXT PRIMARY KEY, next_value INTEGER NOT NULL);
 ```
@@ -134,7 +143,7 @@ CREATE TABLE sequences (name TEXT PRIMARY KEY, next_value INTEGER NOT NULL);
   try (Database db = Database.open(dir.resolve("m.db"))) {
     assertThat(db.schemaVersion()).isEqualTo(1);
     assertThat(tableNames(db)).contains("products", "barcodes", "batches", "customers", "purchases",
-        "purchase_lines", "bills", "bill_lines", "settings", "sequences");
+        "purchase_lines", "bills", "bill_lines", "drafts", "draft_lines", "settings", "sequences");
   }
 }
 @Test void reopeningKeepsDataAndDoesNotRerunMigrations() {
@@ -385,7 +394,7 @@ assertThatThrownBy(() -> BatchPicker.pick(List.of(), 1, Map.of(), TODAY)).hasMes
 
 - [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='BatchRepositoryTest,BatchPickerTest'`. Expected: compilation failure.
 
-- [ ] **Step 3: Implement.** `BatchPicker.pick`: skip expired batches; available = units in stock − reserved; take from earliest expiry first (ties: list order) until the request is met. If no non-expired batch has units: "Only expired stock (Exp MM/YY)" using the latest expired expiry when some expired batch still has units, else "Out of stock". If units fall short: "Only N units in stock". `removeUnits` is one `UPDATE … SET units_in_stock = units_in_stock - ? WHERE id = ? AND units_in_stock >= ?` and checks the row count.
+- [ ] **Step 3: Implement.** `BatchPicker.pick`: skip expired batches; available = units in stock − reserved; take from earliest expiry first (ties: list order) until the request is met. If the available units across non-expired batches total 0: "Only expired stock (Exp MM/YY)" (latest expired expiry) when an expired batch still has units, else "Out of stock". If units fall short: "Only N units in stock". `removeUnits` is one `UPDATE … SET units_in_stock = units_in_stock - ? WHERE id = ? AND units_in_stock >= ?` and checks the row count.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.
 
@@ -880,7 +889,96 @@ git commit -m "Save bills atomically with financial-year numbering and cancel"
 
 ---
 
-### Task 11: Schedule H1/X register
+### Task 11: Open bills side by side
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/billing/{Reservations,DraftBook}.java`
+- Modify: `core/src/main/java/com/medbilling/core/billing/{BillDraft,BillService}.java`
+- Test: `core/src/test/java/com/medbilling/core/billing/DraftBookTest.java`; add one test to `BillServiceTest`
+
+**Interfaces:**
+- Consumes: `Database` (Task 1); `ProductRepository` (Task 3); `BatchRepository`, `StockException` (Task 4); `BillDraft`, `BillLine` (Task 9); `BillService` (Task 10)
+- Produces:
+  - `@FunctionalInterface interface Reservations { Map<UUID, Integer> heldByOthers(UUID draftId); Reservations NONE = id -> Map.of(); }` (units per batch on every other open bill)
+  - `BillDraft` gains `BillDraft(UUID id, LocalDateTime createdAt, BatchRepository, Reservations, Clock)`; the Task 9 constructor now means a random id, `LocalDateTime.now(clock)` truncated to seconds, and `Reservations.NONE`. Also `UUID id()`, `LocalDateTime createdAt()`, `String label()` (customer name, else phone, else `Walk-in`), `void setOnChange(Runnable)` (run after every change)
+  - `final class DraftBook implements Reservations`: `DraftBook(Database, ProductRepository, BatchRepository, Clock)` (loads stored open bills, oldest first), `List<BillDraft> open()`, `BillDraft newDraft()`, `void close(BillDraft)` (removes it from the list and the disk; calling it twice is harmless)
+  - `BillService.finalizeBill` refuses expired batches and deletes the bill's stored draft in the same transaction
+
+- [ ] **Step 1: Write the failing tests** (in-memory db; DOLO saved with default discount 10%; B1 2027-08 3020 paise x15; `book = new DraftBook(db, products, batches, CLOCK)`):
+
+```java
+@Test void openBillsShareStock() {
+  BillDraft a = book.newDraft(); a.addProduct(DOLO, 10);
+  BillDraft b = book.newDraft();
+  assertThatThrownBy(() -> b.addProduct(DOLO, 10)).hasMessage("Only 5 units in stock (10 on other open bills)");
+  b.addProduct(DOLO, 5);
+  assertThatThrownBy(() -> a.setUnits(0, 15)).hasMessage("Only 10 units in stock (5 on other open bills)");
+  assertThatThrownBy(() -> book.newDraft().addProduct(DOLO, 1)).hasMessage("Out of stock (15 on other open bills)");
+}
+@Test void openBillsSurviveARestartButEmptyOnesAreNotKept() {
+  BillDraft a = book.newDraft();
+  a.setCustomer("9848012345", "Ravi Kumar");
+  a.addProduct(DOLO, 10);
+  a.setLineDiscount(0, 500);
+  book.newDraft();                                   // empty: never stored
+  DraftBook reopened = new DraftBook(db, products, batches, CLOCK);
+  assertThat(reopened.open()).hasSize(1);
+  BillDraft r = reopened.open().get(0);
+  assertThat(List.of(r.id(), r.customerPhone(), r.customerName())).containsExactly(a.id(), "9848012345", "Ravi Kumar");
+  assertThat(r.lines()).isEqualTo(a.lines());
+  assertThat(r.createdAt()).isEqualTo(LocalDateTime.of(2026, 12, 17, 14, 0));
+}
+@Test void savingABillRemovesItsStoredDraft() {
+  BillDraft a = book.newDraft(); a.addProduct(DOLO, 10);
+  new BillService(db, batches, customers, CLOCK).finalizeBill(a);
+  assertThat(new DraftBook(db, products, batches, CLOCK).open()).isEmpty();
+  book.close(a);
+  assertThat(book.open()).isEmpty();
+}
+@Test void discardedBillIsGoneAfterRestart() {
+  BillDraft a = book.newDraft(); a.addProduct(DOLO, 10);
+  book.close(a);
+  assertThat(new DraftBook(db, products, batches, CLOCK).open()).isEmpty();
+  assertThatCode(() -> book.close(a)).doesNotThrowAnyException();
+}
+@Test void labelsNameThenPhoneThenWalkIn() {
+  BillDraft d = book.newDraft();
+  assertThat(d.label()).isEqualTo("Walk-in");
+  d.setCustomer("9848012345", "");
+  assertThat(d.label()).isEqualTo("9848012345");
+  d.setCustomer("9848012345", "Ravi Kumar");
+  assertThat(d.label()).isEqualTo("Ravi Kumar");
+}
+// BillServiceTest
+@Test void batchThatExpiredWhileOnHoldIsRefused() {
+  Clock nov30 = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneId.of("Asia/Kolkata"));
+  Batch e1 = batch(batches, DOLO, "E1", "2026-11", 3020, 10);
+  BillDraft d = new BillDraft(batches, nov30); d.addBatch(DOLO, e1, 10);
+  assertThatThrownBy(() -> bills.finalizeBill(d)).hasMessage("Batch E1 expired (Exp 11/26)");
+}
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='DraftBookTest,BillServiceTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.**
+  - **`BillDraft` reservations:** every stock check counts `reservations.heldByOthers(id)` on top of this bill's own lines. That covers the picker's `reserved` map, `addBatch` and `setUnits`. A shortfall says "Only N units in stock", or "Out of stock" when N is 0. When other open bills hold units of the product (for `addProduct`) or of the batch (for `addBatch`/`setUnits`), the message gets ` (M on other open bills)`.
+  - **`DraftBook` loading:** on construction it reads `drafts` (oldest first) and rebuilds each bill's lines as `BillLine.of(product, batch, units).withDiscount(discount)`, with no stock checks.
+  - **`DraftBook` saving changes:** every bill it creates or loads gets `setOnChange(() -> persist(draft))`. `persist` replaces the `drafts` row and its `draft_lines` in one transaction. An empty bill (no lines, blank phone and name) is deleted instead.
+  - **`DraftBook.heldByOthers`:** sums the lines of the other bills in `open()` by batch.
+  - **`BillService.finalizeBill`:** before saving, refuse any line whose expiry is before the clock's month ("Batch <no> expired (Exp MM/YY)"). Inside the save transaction, delete the `drafts` row with the bill's id; its lines go with it via `ON DELETE CASCADE`.
+
+- [ ] **Step 4: Run** `mvn -q -pl core test` (all core tests, since `BillDraft` changed). Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Keep several open bills that share stock and survive restarts"
+```
+
+---
+
+### Task 12: Schedule H1/X register
 
 **Files:**
 - Create: `core/src/main/java/com/medbilling/core/register/{RegisterEntry,ScheduleRegister}.java`
@@ -923,7 +1021,7 @@ git commit -m "Add Schedule H1/X register query and CSV export"
 
 ---
 
-### Task 12: Shop settings and backups
+### Task 13: Shop settings and backups
 
 **Files:**
 - Create: `core/src/main/java/com/medbilling/core/settings/{ShopProfile,SettingsRepository}.java`, `core/src/main/java/com/medbilling/core/db/Backups.java`
@@ -976,14 +1074,14 @@ git commit -m "Add shop settings and daily database backups"
 
 ---
 
-### Task 13: Receipts
+### Task 14: Receipts
 
 **Files:**
 - Create: `core/src/main/java/com/medbilling/core/print/{ReceiptFormatter,EscPos,PrinterOutput,PrintFailedException}.java`
 - Test: `core/src/test/java/com/medbilling/core/print/{ReceiptFormatterTest,EscPosTest,PrinterOutputTest}.java`
 
 **Interfaces:**
-- Consumes: `Bill` (Task 10), `BillLine`, `BillCalculator` (Task 9), `ShopProfile` (Task 12), `Quantity`, `Expiry`, `Percent`, `Money` (Task 2)
+- Consumes: `Bill` (Task 10), `BillLine`, `BillCalculator` (Task 9), `ShopProfile` (Task 13), `Quantity`, `Expiry`, `Percent`, `Money` (Task 2)
 - Produces:
   - `final class ReceiptFormatter`: `static List<String> format(Bill bill, ShopProfile shop)`
   - `final class EscPos`: `static byte[] encode(List<String> lines)`
@@ -994,7 +1092,7 @@ git commit -m "Add shop settings and daily database backups"
 
 ```java
 // ReceiptFormatterTest — bill built from BillCalculator over DOLO (20 units of DL1, 08/27, 10% off)
-// and COFREX (1 unit of SY1, 01/27, 10% off); no. 26-27/000001 at 2026-12-17 14:00; shop from Task 12 test (width 32)
+// and COFREX (1 unit of SY1, 01/27, 10% off); no. 26-27/000001 at 2026-12-17 14:00; shop from Task 13 test (width 32)
 List<String> out = ReceiptFormatter.format(bill, shop);
 assertThat(out).startsWith("          SAI MEDICALS");
 assertThat(out).contains("-".repeat(32), "Bill: 26-27/000001", "Date: 17-12-2026 14:00",
@@ -1031,14 +1129,14 @@ git commit -m "Format bills as thermal-printer receipts"
 
 ---
 
-### Task 14: Stickers and the print gateway
+### Task 15: Stickers and the print gateway
 
 **Files:**
 - Create: `core/src/main/java/com/medbilling/core/print/{StickerJob,StickerRenderer,StickerPrinter,PrintGateway,DevicePrintGateway}.java`
 - Test: `core/src/test/java/com/medbilling/core/print/{StickerRendererTest,DevicePrintGatewayTest}.java`
 
 **Interfaces:**
-- Consumes: `Product` (Task 3), `Batch` (Task 4), `Bill` (Task 10), `ShopProfile` (Task 12), `ReceiptFormatter`, `EscPos`, `PrinterOutput`, `PrintFailedException` (Task 13)
+- Consumes: `Product` (Task 3), `Batch` (Task 4), `Bill` (Task 10), `ShopProfile` (Task 13), `ReceiptFormatter`, `EscPos`, `PrinterOutput`, `PrintFailedException` (Task 14)
 - Produces:
   - `record StickerJob(Product product, Batch batch, int copies)`
   - `final class StickerRenderer`: `static final int WIDTH_PX = 400, HEIGHT_PX = 200` (50 × 25 mm at 203 dpi); `static BufferedImage render(Product, Batch)`
@@ -1080,7 +1178,7 @@ git commit -m "Render barcode stickers and add the print gateway"
 
 ---
 
-### Task 15: Desktop app shell and billing screen
+### Task 16: Desktop app shell and billing screen
 
 **Files:**
 - Create: `desktop/pom.xml`; `desktop/src/main/java/com/medbilling/desktop/{Main,MedBillingApp,AppPaths,Services,MainView,BillingPane,LinkCodeDialog,PrescriptionDialog}.java`
@@ -1090,10 +1188,10 @@ git commit -m "Render barcode stickers and add the print gateway"
 **Interfaces:**
 - Consumes: every core service above
 - Produces:
-  - `record Services(Database db, Clock clock, ProductRepository products, BarcodeRepository barcodes, BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner, StockInService stockIn, BillService bills, ScheduleRegister register, SettingsRepository settings, PrintGateway printing, Executor background)` with `static Services create(Database db, Clock clock, PrintGateway printing, Executor background)`
+  - `record Services(Database db, Clock clock, ProductRepository products, BarcodeRepository barcodes, BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner, StockInService stockIn, BillService bills, DraftBook drafts, ScheduleRegister register, SettingsRepository settings, PrintGateway printing, Executor background)` with `static Services create(Database db, Clock clock, PrintGateway printing, Executor background)`
   - `final class AppPaths`: `static Path dataDir()` (system property `medbilling.home`, else `%APPDATA%\MedBilling` on Windows, else `~/.medbilling`)
   - `MainView extends BorderPane` (`MainView(Services)`, a `TabPane` with id `tabs`; this task adds tab "Billing (F1)")
-  - `BillingPane extends BorderPane` (`BillingPane(Services)`), node ids: `phoneField`, `nameField`, `scanField`, `qtyField`, `suggestions` (`ListView<Product>`), `lines` (`TableView<BillLine>`), `totalLabel`, `messageLabel`
+  - `BillingPane extends BorderPane` (`BillingPane(Services)`), node ids: `openBills` (`HBox` of `ToggleButton`s, one per open bill), `newBillButton`, `phoneField`, `nameField`, `scanField`, `qtyField`, `suggestions` (`ListView<Product>`), `lines` (`TableView<BillLine>`), `totalLabel`, `messageLabel`
   - `LinkCodeDialog.show(Window owner, String code, ProductSearch search)` → `Optional<Product>` (ids `linkSearch`, `linkResults`, `linkOk`)
   - `PrescriptionDialog.show(Window owner, Prescription current, boolean needsPatientAddress)` → `Optional<Prescription>` (ids `patientName`, `patientAddress`, `doctorName`, `doctorAddress`, `prescriptionOk`)
   - `FakePrintGateway implements PrintGateway`: `List<Bill> receipts`, `List<StickerJob> stickerJobs`, `void failWith(String message)` (next calls throw `PrintFailedException(message)`)
@@ -1176,19 +1274,38 @@ git commit -m "Render barcode stickers and add the print gateway"
   clickOn("#scanField").write("oldmed").type(KeyCode.ENTER).type(KeyCode.ENTER);
   assertThat(lookup("#messageLabel").queryLabeled().getText()).isEqualTo("Only expired stock (Exp 11/26)");
 }
-// helper: List<BillLine> lines() { return lookup("#lines").queryTableView().getItems(); }
+@Test void severalOpenBillsKeepTheirOwnItemsAndShareStock() {
+  clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);   // COFREX SY1 has 5
+  type(KeyCode.F4); write("5").type(KeyCode.ENTER);                // bill 1 holds all 5
+  type(KeyCode.F2);
+  assertThat(openBills()).containsExactly("1. Walk-in  ₹575.00", "2. Walk-in  ₹0.00");
+  assertThat(lookup("#phoneField").query().isFocused()).isTrue();
+  type(KeyCode.ENTER).write("MB0000003").type(KeyCode.ENTER);
+  assertThat(message()).isEqualTo("Out of stock (5 on other open bills)");
+  write("MB0000001").type(KeyCode.ENTER);                          // DOLO on bill 2
+  push(KeyCode.CONTROL, KeyCode.DIGIT1);
+  assertThat(lines()).extracting(BillLine::productName).containsExactly("COFREX SYRUP 100ML");
+  type(KeyCode.F10);
+  assertThat(message()).isEqualTo("Saved bill 26-27/000001");
+  assertThat(openBills()).containsExactly("1. Walk-in  ₹27.00");
+  assertThat(lines()).extracting(BillLine::productName).containsExactly("DOLO 650 TAB");
+}
+// helpers: List<BillLine> lines() { return lookup("#lines").queryTableView().getItems(); }
+//          String message() { return lookup("#messageLabel").queryLabeled().getText(); }
+//          List<String> openBills() { texts of the ToggleButtons in #openBills, in order }
 ```
 
 - [ ] **Step 3: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='BillingPaneTest,AppPathsTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
 
 - [ ] **Step 4: Implement.**
   - `Main.main` calls `Application.launch(MedBillingApp.class, args)` (needed to run from a plain jar). `MedBillingApp.start`: open `dataDir/medbilling.db`; `Backups.backupNow` into `dataDir/backups` and `prune(…, 30)`; build `Services` with the system clock, `DevicePrintGateway` and a single daemon-thread executor; show `MainView` at 1280 × 800, titled `MedBilling — <shop name>`. `stop()`: back up again and close the database.
-  - `BillingPane` keeps one `BillDraft`. Focus starts on `phoneField`. Enter there: blank goes to `scanField`. Otherwise normalize it (an error goes to `messageLabel` and focus stays). A known number fills `nameField` and goes to `scanField`; an unknown one clears `nameField` and focuses it. Enter on `nameField` goes to `scanField`.
+  - **Open bills:** `BillingPane` edits one bill at a time from `drafts.open()`, starting with the first; if none are stored it calls `newDraft()`. `openBills` shows one toggle per open bill: `<n>. <label>  ₹<payable>`, plus ` (dd MMM)` when the bill was started before today. Toggles refresh after every change. F2 or `newBillButton` starts a new bill, switches to it and focuses `phoneField`. Clicking a toggle, Ctrl+1…9 or Ctrl+Tab switches bills. Switching reloads `phoneField`, `nameField` and `lines` from that bill and focuses `scanField`, or `phoneField` if the bill is empty.
+  - **Customer:** focus starts on `phoneField`. Enter there: blank goes to `scanField`. Otherwise normalize it (an error goes to `messageLabel` and focus stays) and call `draft.setCustomer`. A known number fills `nameField` and goes to `scanField`; an unknown one clears `nameField` and focuses it. Enter on `nameField` calls `draft.setCustomer` and goes to `scanField`.
   - Typing in `scanField` refreshes `suggestions` (`search(text, 20)`, cell text `NAME  [N UNIT]` with `sellableUnits`). Up/Down move the selection while suggestions show. Enter: `scanner.resolve(text)`. A batch or product hit adds one pack (`packSize` units) and keeps focus. An unknown code-like text opens `LinkCodeDialog`, links the code and adds one pack. Other text picks the selected (or first) suggestion, puts `1` (selected) in `qtyField` and focuses it; with no suggestion it shows `Nothing found for '<text>'`. Enter on `qtyField` adds `Quantity.parseUnits(text, packSize)` of that item and returns to a cleared `scanField`; Esc there cancels it.
-  - Every core exception's message goes to `messageLabel`.
-  - Keys are caught by an event filter on the pane. F4 edits the selected line's quantity (`TextInputDialog`, editor id `qtyInput`). F8 sets the selected line's discount and Ctrl+F8 all lines' (`Percent.parse`, editor id `discountInput`). Both dialogs open with an empty editor. Delete removes the selected line, but only when the focused text field is empty, so Delete still edits text. Esc clears the scan text, or asks "Clear this bill?" when the scan text is empty. The selected line defaults to the last line.
+  - `scanField` is cleared after every Enter, whether or not the item was added, so the next scan starts clean. Every core exception's message goes to `messageLabel`.
+  - Keys are caught by an event filter on the pane. F4 edits the selected line's quantity (`TextInputDialog`, editor id `qtyInput`). F8 sets the selected line's discount and Ctrl+F8 all lines' (`Percent.parse`, editor id `discountInput`). Both dialogs open with an empty editor. Delete removes the selected line, but only when the focused text field is empty, so Delete still edits text. Esc clears the scan text. When the scan text is already empty and the bill has content, it asks "Discard this bill?"; on OK it calls `drafts.close` and shows the next open bill, or a new empty one. The selected line defaults to the last line.
   - `lines` has columns Item (name, plus ` [H]`, ` [H1]` or ` [X]` for prescription items), Batch, Exp, Qty (`Quantity.display`), MRP, Disc (`Percent.format` + `%`), Amount (the line's net). `totalLabel` = `Total ₹` + `payable.toIndianString()`.
-  - F10: `draft.setCustomer(phone, name)`; when `needsRegisterDetails()` and fields are missing, open `PrescriptionDialog` (patient address shown only when needed) and set the result; then `bills.finalizeBill`. Send `printing.printReceipt` to `background`, posting the outcome with `Platform.runLater`: `Saved bill <no>` or `Saved bill <no>. Printing failed: <message>`. Then clear the draft and fields and focus `phoneField`. Any exception before saving goes to `messageLabel`, keeping the draft.
+  - F10: `draft.setCustomer(phone, name)`; when `needsRegisterDetails()` and fields are missing, open `PrescriptionDialog` (patient address shown only when needed) and set the result; then `bills.finalizeBill`. Send `printing.printReceipt` to `background`, posting the outcome with `Platform.runLater`: `Saved bill <no>` or `Saved bill <no>. Printing failed: <message>`. Then call `drafts.close` on the saved bill and show the next open bill, focusing `scanField`. If no other bill is open, start a new empty one and focus `phoneField`. Any exception before saving goes to `messageLabel`, and the bill stays open.
 
 - [ ] **Step 5: Run** the same command. Expected: all PASS.
 
@@ -1201,7 +1318,7 @@ git commit -m "Add desktop app with phone-first billing screen"
 
 ---
 
-### Task 16: Stock-in screen
+### Task 17: Stock-in screen
 
 **Files:**
 - Create: `desktop/src/main/java/com/medbilling/desktop/StockInPane.java`
@@ -1209,7 +1326,7 @@ git commit -m "Add desktop app with phone-first billing screen"
 - Test: `desktop/src/test/java/com/medbilling/desktop/StockInPaneTest.java`
 
 **Interfaces:**
-- Consumes: `Services` (Task 15); `InvoiceCsvParser`, `ParsedInvoice` (Task 7); `StockInService`, `StockInPreview`, `PreviewLine` (Task 8); `StickerJob`, `PrintGateway` (Task 14); `BarcodeRepository.hasCode` (Task 3)
+- Consumes: `Services` (Task 16); `InvoiceCsvParser`, `ParsedInvoice` (Task 7); `StockInService`, `StockInPreview`, `PreviewLine` (Task 8); `StickerJob`, `PrintGateway` (Task 15); `BarcodeRepository.hasCode` (Task 3)
 - Produces: `StockInPane extends BorderPane` (`StockInPane(Services)`, `void loadCsv(Path file)`), ids `distributorField`, `invoiceNoField`, `invoiceDatePicker`, `chooseCsvButton`, `previewTable` (`TableView<PreviewLine>`), `errorsList` (`ListView<String>`), `importButton`, `printStickersButton`, `stockInMessage`
 
 - [ ] **Step 1: Write the failing tests** (`ApplicationTest`, seeded services, `@TempDir`):
@@ -1276,7 +1393,7 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
 
 ---
 
-### Task 17: Bills and settings screens
+### Task 18: Bills and settings screens
 
 **Files:**
 - Create: `desktop/src/main/java/com/medbilling/desktop/{BillsPane,SettingsPane}.java`
@@ -1284,7 +1401,7 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
 - Test: `desktop/src/test/java/com/medbilling/desktop/{BillsPaneTest,SettingsPaneTest,MainViewTest}.java`
 
 **Interfaces:**
-- Consumes: `Services` (Task 15); `BillService`, `Bill` (Task 10); `ScheduleRegister` (Task 11); `SettingsRepository`, `ShopProfile` (Task 12); `PrinterOutput.printerNames` (Task 13)
+- Consumes: `Services` (Task 16); `BillService`, `Bill` (Task 10); `ScheduleRegister` (Task 12); `SettingsRepository`, `ShopProfile` (Task 13); `PrinterOutput.printerNames` (Task 14)
 - Produces:
   - `BillsPane extends BorderPane` (`BillsPane(Services)`, `void refresh()`, `void exportRegister(Path file, LocalDate from, LocalDate to)`), ids `billsDate`, `billsTable` (`TableView<Bill>`), `reprintButton`, `cancelBillButton`, `registerFrom`, `registerTo`, `exportRegisterButton`, `billsMessage`
   - `SettingsPane extends BorderPane` (`SettingsPane(Services)`), ids `shopName`, `shopAddress`, `shopPhone`, `shopGstin`, `shopDl`, `receiptPrinter`, `receiptWidth`, `labelPrinter`, `saveSettingsButton`, `settingsMessage`
@@ -1346,7 +1463,7 @@ git commit -m "Add bills, register export and settings screens"
 
 ---
 
-### Task 18: Packaging, CI and README
+### Task 19: Packaging, CI and README
 
 **Files:**
 - Modify: `desktop/pom.xml` (shade plugin), `desktop/src/main/java/com/medbilling/desktop/MedBillingApp.java` (`--smoke-test`), `README.md`

@@ -63,6 +63,7 @@ screen, so it comes first.
 - Packs with no code are billable by typing a few letters, misspellings included.
 - A returning customer is recognised from the phone number alone.
 - Discounts apply themselves from each item's setting and can be changed per line.
+- Several customers can be served at once, each on their own open bill.
 - Stock arrives from the distributor's invoice file, not by typing.
 - Shops that want them can print stickers at stock-in for packs without a usable
   code. This is the shop's choice: it is off unless a label printer is set.
@@ -88,7 +89,8 @@ customer's last bill** for regular (chronic) medicines, with one key press.
 ### The billing screen
 
 ```
- Phone ▸ 98480 12345    Name ▸ Ravi Kumar (returning)        Bill (new)
+ Open bills: [1. Ravi Kumar ₹163.00] [2. Walk-in ₹54.00] [+ New bill F2]
+ Phone ▸ 98480 12345    Name ▸ Ravi Kumar (returning)
  Scan / type ▸ dolo_                       Qty ▸ 2
  ┌ DOLO 650 TAB          [140 TAB] ┐
  └ DOLONEX DT TAB        [ 30 TAB] ┘
@@ -123,6 +125,24 @@ discount; F8 changes it for the selected line, Ctrl+F8 for every line. F10 saves
 and prints. If the bill has H1 or X items, it first asks for patient and doctor
 details.
 
+**Several customers at once.** A bill stays open (a draft) until it is saved or
+discarded, so the pharmacist can start a bill for the next customer while the first
+one waits.
+
+- **Starting and switching:** F2 starts another bill. Ctrl+Tab or Ctrl+1…9 switches
+  between open bills, and each keeps its own customer, items, discounts and
+  prescription details.
+- **Shared stock:** a strip on one open bill counts as taken for the others, so two
+  bills never promise the same stock. The message says so: "Out of stock (5 on
+  other open bills)". The stock itself only goes down when a bill is saved.
+- **Saving and discarding:** saving a bill closes it and shows the next open one.
+  Esc on an empty scan field asks "Discard this bill?".
+- **Power cuts:** open bills are kept on disk, so a power cut or restart doesn't
+  lose them. A bill left open from an earlier day shows its date.
+- **Numbers and expiry:** a bill number is given only when a bill is saved, so open
+  bills never leave gaps in the numbering. A batch that expired while its bill was
+  open can't be saved.
+
 ### Stock-in
 
 The distributor's CSV is loaded with the distributor name, invoice number and date.
@@ -146,10 +166,10 @@ prints on its own, and shops without a label printer never see the button.
 | Customer | Optional. Phone is 10 digits (spaces, `+91` and a leading `0` are dropped). One name per phone; the latest name typed wins. |
 | GST | Prices include GST. `taxable = net × 100 ÷ (100 + rate)`, the rest is GST, split CGST = floor(half), SGST = remainder. Rate comes from the invoice per item. |
 | Total | Sum of line nets, rounded to the nearest rupee; difference shown as "Round off" |
-| Batch choice | Earliest expiry first; spill into the next batch when one runs out; units already on the bill count as used |
+| Batch choice | Earliest expiry first; spill into the next batch when one runs out; units already on this bill or on any other open bill count as used |
 | Expiry | A batch marked 08/27 can be sold until 31 Aug 2027. Expired stock is never billed. |
 | Register | H1 and X need patient name, doctor name and doctor address; X also needs patient address. H, H1, X are shown as Rx items. |
-| Bill numbers | `26-27/000001`: financial year (April–March) and a sequence restarting each year. Numbers are never reused; a cancelled bill keeps its number. |
+| Bill numbers | `26-27/000001`: financial year (April–March) and a sequence restarting each year. Given when a bill is saved, never to an open bill. Numbers are never reused; a cancelled bill keeps its number. |
 | Stock | Kept in loose units (tablets), shown as packs where it divides evenly (`2x10`) |
 
 ### After a bill is saved
