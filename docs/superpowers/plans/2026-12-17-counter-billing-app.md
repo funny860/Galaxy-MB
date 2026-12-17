@@ -6,20 +6,25 @@
 
 **Architecture:** Maven multi-module project. `core` holds every rule, the SQLite storage and printing with no UI dependency, so it is fully unit-tested and reusable by the later sync service. `desktop` is a thin JavaFX layer over `core`, tested with TestFX under a virtual display.
 
-**Tech Stack:** Java 21, Maven, SQLite (sqlite-jdbc), Apache Commons CSV, ZXing, JavaFX 21, JUnit 6, AssertJ, TestFX.
+**Tech Stack:** Java 21, Maven, SQLite (sqlite-jdbc), Apache Commons CSV, ZXing, JavaFX 21 with Ikonli Feather icons and bundled Atkinson Hyperlegible fonts, JUnit 6, AssertJ, TestFX.
 
 **Spec:** `docs/superpowers/specs/2026-12-17-medical-store-billing-design.md`
+
+**Mockup:** https://claude.ai/artifact/BNT3QTFn7Y4Nje8dqAGZD5 (billing screen and the type-to-search list; the screens are built to match it)
 
 ## Global Constraints
 
 - Java 21 (`maven.compiler.release` 21). groupId `com.medbilling`, version `0.1.0-SNAPSHOT`, modules `core` and `desktop`. Root package `com.medbilling`.
-- Versions: sqlite-jdbc 3.55.0.0, commons-csv 1.14.1, zxing core and javase 3.5.4, javafx-controls 21.0.13, junit-jupiter 6.1.3, assertj-core 3.27.7, testfx-junit5 4.0.18, maven-surefire-plugin 3.7.0, maven-compiler-plugin 3.16.0, maven-shade-plugin 3.6.2.
+- Versions: sqlite-jdbc 3.55.0.0, commons-csv 1.14.1, zxing core and javase 3.5.4, javafx-controls 21.0.13, junit-jupiter 6.1.3, assertj-core 3.27.7, testfx-junit5 4.0.18, maven-surefire-plugin 3.7.0, maven-compiler-plugin 3.16.0, maven-shade-plugin 3.6.2, ikonli-javafx 12.4.0, ikonli-feather-pack 12.4.0.
 - `core` never depends on JavaFX. Nothing in either module makes a network call.
 - Money is `Money` (whole paise in a `long`). Percentages are `int` basis points (500 = 5%). No `float`/`double` for either. Rounding is half up.
 - Every "now" comes from an injected `java.time.Clock`. Tests use `TestData.CLOCK` = 2026-12-17 14:00 Asia/Kolkata (`Instant` `2026-12-17T08:30:00Z`).
 - IDs are random UUIDs stored as text. Dates are stored as ISO text (`2026-12-17T14:00:00`), expiry months as `2027-08`.
 - User-visible messages are exactly the strings in this plan's tests.
 - A printing failure never undoes or blocks a saved bill.
+- Every action works with a mouse or a touch screen: a visible button, row or field does it. A key is only ever a shortcut, and the button it stands for shows it in a `key` label.
+- Colours, fonts and sizes live in `app.css` (Task 16); Java code sets style classes, never inline colours or fonts. Sizes are in `em`, so Large text scales everything. Buttons and text fields are at least 44 px (2.75em) tall.
+- Words use Atkinson Hyperlegible Next; amounts, batch numbers and codes use Atkinson Hyperlegible Mono. Mono has no ₹, so amounts on screen are `MoneyLabel`s, which draw ₹ in Next.
 - Commands: core tests `mvn -q -pl core test -Dtest=<Class>`; desktop tests `xvfb-run -a mvn -q -pl desktop -am verify -Dtest=<Class> -Dsurefire.failIfNoSpecifiedTests=false` (`verify` so core's test-jar is built first).
 
 ## Review Focus
@@ -57,9 +62,14 @@ core/src/main/java/com/medbilling/core/
 core/src/test/java/com/medbilling/core/   one test class per production class above, plus TestData
 desktop/pom.xml
 desktop/src/main/java/com/medbilling/desktop/
-  Main, MedBillingApp, AppPaths, Services, MainView,
-  BillingPane, LinkCodeDialog, PrescriptionDialog, StockInPane, BillsPane, SettingsPane
-desktop/src/test/java/com/medbilling/desktop/  FakePrintGateway, one TestFX test per pane, AppPathsTest
+  Main, MedBillingApp, AppPaths, Services,            start-up and wiring
+  Theme, Icons, MainView, MoneyLabel,                  look, navigation rail, amounts
+  BillingPane, BillLinesTable, DiscountPicker, PrescriptionPanel, LinkCodeDialog,
+  StockInPane, BillsPane, SettingsPane
+desktop/src/main/resources/com/medbilling/desktop/app.css   every colour, font and size
+desktop/src/main/resources/fonts/                 Atkinson Hyperlegible Next and Mono TTFs, OFL licences
+desktop/src/test/java/com/medbilling/desktop/  FakePrintGateway, one TestFX test per screen,
+                                                ThemeTest, MainViewTest, AppPathsTest, ScreenshotsTest
 .github/workflows/build.yml
 ```
 
@@ -1056,7 +1066,7 @@ git commit -m "Add Schedule H1/X register query and CSV export"
 - Consumes: `Database` (Task 1)
 - Produces:
   - `record ShopProfile(String name, String addressLine, String phone, String gstin, String drugLicence, String receiptPrinter, int receiptWidth, String labelPrinter)`; `static ShopProfile defaults()` = ("My Medical Store", "", "", "", "", "", 48, "")
-  - `SettingsRepository(Database)`: `ShopProfile load()`, `void save(ShopProfile)`, `int draftExpiryMinutes()` (default 60), `void setDraftExpiryMinutes(int minutes)` (0–1440; 0 = keep open bills until saved or discarded)
+  - `SettingsRepository(Database)`: `ShopProfile load()`, `void save(ShopProfile)`, `int draftExpiryMinutes()` (default 60), `void setDraftExpiryMinutes(int minutes)` (0–1440; 0 = keep open bills until saved or discarded), `boolean largeText()` (default false), `void setLargeText(boolean)`
   - `final class Backups`: `static Path backupNow(Database db, Path dir, LocalDate day)` → `dir/medbilling-YYYY-MM-DD.db` (replaced if it exists); `static void prune(Path dir, int keep)` (keeps the newest `keep` files named `medbilling-*.db`)
 
 - [ ] **Step 1: Write the failing tests**
@@ -1075,6 +1085,9 @@ settings.setDraftExpiryMinutes(0);
 assertThat(settings.draftExpiryMinutes()).isZero();
 assertThatThrownBy(() -> settings.setDraftExpiryMinutes(1441))
     .hasMessage("Enter minutes from 0 to 1440 (0 keeps open bills until saved)");
+assertThat(settings.largeText()).isFalse();
+settings.setLargeText(true);
+assertThat(settings.largeText()).isTrue();
 // BackupsTest (@TempDir dir; db = in-memory with DOLO saved)
 Path file = Backups.backupNow(db, dir, TODAY);
 assertThat(file.getFileName().toString()).isEqualTo("medbilling-2026-12-17.db");
@@ -1093,7 +1106,7 @@ try (var files = Files.list(dir)) {
 
 - [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='SettingsRepositoryTest,BackupsTest'`. Expected: compilation failure.
 
-- [ ] **Step 3: Implement.** Settings are key/value rows (`shop.name`, `shop.address`, `shop.phone`, `shop.gstin`, `shop.dl`, `printer.receipt`, `printer.receipt.width`, `printer.label`, `drafts.expiry.minutes`); missing keys take the default. `backupNow` creates the folder, deletes a same-day file, then runs SQLite's `backup to '<path>'` on the database connection. `prune` sorts matching names descending and deletes past `keep`.
+- [ ] **Step 3: Implement.** Settings are key/value rows (`shop.name`, `shop.address`, `shop.phone`, `shop.gstin`, `shop.dl`, `printer.receipt`, `printer.receipt.width`, `printer.label`, `drafts.expiry.minutes`, `ui.large_text`); missing keys take the default. `backupNow` creates the folder, deletes a same-day file, then runs SQLite's `backup to '<path>'` on the database connection. `prune` sorts matching names descending and deletes past `keep`.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.
 
@@ -1210,39 +1223,155 @@ git commit -m "Render barcode stickers and add the print gateway"
 
 ---
 
-### Task 16: Desktop app shell and billing screen
+### Task 16: Desktop shell, look and navigation
 
 **Files:**
-- Create: `desktop/pom.xml`; `desktop/src/main/java/com/medbilling/desktop/{Main,MedBillingApp,AppPaths,Services,MainView,BillingPane,LinkCodeDialog,PrescriptionDialog}.java`
-- Create: `desktop/src/test/java/com/medbilling/desktop/{FakePrintGateway,AppPathsTest,BillingPaneTest}.java`
-- Modify: `pom.xml` (add module `desktop`), `core/src/test/java/com/medbilling/core/TestData.java` (add `seededDb()`)
+- Create: `desktop/pom.xml`; `desktop/src/main/java/com/medbilling/desktop/{Main,MedBillingApp,AppPaths,Services,Theme,Icons,MainView,MoneyLabel}.java`
+- Create: `desktop/src/main/resources/com/medbilling/desktop/app.css`; `desktop/src/main/resources/fonts/` (five `.ttf` files and two licences, Step 2)
+- Create: `desktop/src/test/java/com/medbilling/desktop/{AppPathsTest,ThemeTest,MainViewTest}.java`
+- Modify: `pom.xml` (add module `desktop`, ikonli versions)
 
 **Interfaces:**
-- Consumes: every core service above
+- Consumes: every core service above; `Money` (Task 2); `SettingsRepository.largeText()` (Task 13); `Backups` (Task 13); `DevicePrintGateway` (Task 15)
 - Produces:
   - `record Services(Database db, Clock clock, ProductRepository products, BarcodeRepository barcodes, BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner, StockInService stockIn, BillService bills, DraftBook drafts, ScheduleRegister register, SettingsRepository settings, PrintGateway printing, Executor background)` with `static Services create(Database db, Clock clock, PrintGateway printing, Executor background)`
   - `final class AppPaths`: `static Path dataDir()` (system property `medbilling.home`, else `%APPDATA%\MedBilling` on Windows, else `~/.medbilling`)
-  - `MainView extends BorderPane` (`MainView(Services)`, a `TabPane` with id `tabs`; this task adds tab "Billing (F1)")
-  - `BillingPane extends BorderPane` (`BillingPane(Services)`, `void removeIdleBills()`), node ids: `openBills` (`HBox` of `ToggleButton`s, one per open bill), `newBillButton`, `phoneField`, `nameField`, `scanField`, `qtyField`, `suggestions` (`ListView<Product>`), `lines` (`TableView<BillLine>`), `totalLabel`, `messageLabel`
+  - `final class Theme`: `static void loadFonts()` (loads the five fonts once; later calls do nothing), `static void apply(Scene scene, boolean largeText)` (adds `app.css` once; turns the root style class `large-text` on or off)
+  - `final class Icons`: `static FontIcon of(Feather icon)` (style class `icon`), `static Node barcode()` (an `SVGPath` of six vertical bars, style class `icon`)
+  - `MainView extends BorderPane`: `MainView()`, `void addScreen(String id, String label, Feather icon, KeyCode key, Node content)`, `void show(String id)`, `String currentScreen()`, `void setStatus(String text)`. Left: `VBox` id `rail` (style class `rail`): the logo, one `ToggleButton` per screen (id `<id>Nav`, style class `rail-button`, text = label, icon above it, and under it a `Label` with style class `key` showing the key name, e.g. `F5`), then at the bottom `statusLabel`. Centre: the current screen.
+  - `final class MoneyLabel extends HBox` (style class `money`): `void setAmount(Money)`, `void setSigned(boolean)` (show `+` before positive amounts), `String getText()`. Holds three `Label`s: `sign` (empty, `−` or `+`), `rupee` (`₹`) and `digits` (`toIndianString()` of the absolute amount).
+  - `MedBillingApp`: `static MainView buildMainView(Services services)` (later tasks add their screen here)
+
+- [ ] **Step 1: Write the build files.** `desktop/pom.xml`: `core`, `core` test-jar (`<type>test-jar</type>`, test scope), javafx-controls, ikonli-javafx, ikonli-feather-pack, testfx-junit5, junit-jupiter, assertj-core. Surefire `argLine`: `-Dtestfx.robot=glass -Dprism.order=sw`. In the parent: add module `desktop` and ikonli 12.4.0 to the versions.
+
+- [ ] **Step 2: Add the fonts.** Static TTFs come from Google Fonts' CSS API, one request per weight (a browser User-Agent makes it answer with `.ttf` links):
+
+```bash
+cd desktop/src/main/resources && mkdir -p fonts && cd fonts
+get() { curl -s -A "Mozilla/5.0" "https://fonts.googleapis.com/css2?family=$1:wght@$2" | grep -o 'https://[^)]*\.ttf' | xargs curl -s -o "$3.ttf"; }
+get Atkinson+Hyperlegible+Next 400 AtkinsonHyperlegibleNext-Regular
+get Atkinson+Hyperlegible+Next 600 AtkinsonHyperlegibleNext-SemiBold
+get Atkinson+Hyperlegible+Next 700 AtkinsonHyperlegibleNext-Bold
+get Atkinson+Hyperlegible+Mono 400 AtkinsonHyperlegibleMono-Regular
+get Atkinson+Hyperlegible+Mono 600 AtkinsonHyperlegibleMono-SemiBold
+curl -s -o OFL-Next.txt https://raw.githubusercontent.com/google/fonts/main/ofl/atkinsonhyperlegiblenext/OFL.txt
+curl -s -o OFL-Mono.txt https://raw.githubusercontent.com/google/fonts/main/ofl/atkinsonhyperlegiblemono/OFL.txt
+ls -l
+```
+
+Expected: five `.ttf` files of 20–60 KB and two licence files. The SemiBold files name themselves as their own families, `Atkinson Hyperlegible Next SemiBold` and `Atkinson Hyperlegible Mono SemiBold`, so CSS asks for semibold text by those family names; Regular and Bold share `Atkinson Hyperlegible Next`.
+
+- [ ] **Step 3: Write the failing tests.**
+
+```java
+// ThemeTest extends ApplicationTest; start(Stage): Theme.loadFonts(); a VBox `root` holding Label "DOLO" (id dolo)
+// and a MoneyLabel (id amount), in a 400 × 200 scene with Theme.apply(scene, false)
+@Test void bundledFontsAreLoaded() {
+  assertThat(Font.getFamilies()).contains("Atkinson Hyperlegible Next", "Atkinson Hyperlegible Next SemiBold",
+      "Atkinson Hyperlegible Mono", "Atkinson Hyperlegible Mono SemiBold");
+  assertThat(Font.font("Atkinson Hyperlegible Next", FontWeight.BOLD, 16).getName())
+      .isEqualTo("Atkinson Hyperlegible Next Bold");
+}
+@Test void largeTextScalesEverything() {
+  assertThat(lookup("#dolo").queryLabeled().getFont().getSize()).isEqualTo(16.0);
+  interact(() -> Theme.apply(scene, true));
+  assertThat(scene.getRoot().getStyleClass()).contains("large-text");
+  assertThat(lookup("#dolo").queryLabeled().getFont().getSize()).isEqualTo(20.0);
+  interact(() -> Theme.apply(scene, false));
+  assertThat(scene.getRoot().getStyleClass()).doesNotContain("large-text");
+}
+@Test void moneyLabelDrawsRupeeInNextAndDigitsInMono() {
+  MoneyLabel m = lookup("#amount").query();
+  interact(() -> m.setAmount(Money.ofPaise(27300)));
+  assertThat(m.getText()).isEqualTo("₹273.00");
+  assertThat(lookup("#amount .rupee").queryLabeled().getFont().getFamily()).isEqualTo("Atkinson Hyperlegible Next");
+  assertThat(lookup("#amount .digits").queryLabeled().getFont().getFamily()).startsWith("Atkinson Hyperlegible Mono");
+  interact(() -> m.setAmount(Money.ofPaise(-1179)));
+  assertThat(m.getText()).isEqualTo("−₹11.79");
+  interact(() -> { m.setSigned(true); m.setAmount(Money.ofPaise(39)); });
+  assertThat(m.getText()).isEqualTo("+₹0.39");
+  interact(() -> m.setAmount(Money.ZERO));
+  assertThat(m.getText()).isEqualTo("₹0.00");
+}
+// MainViewTest extends ApplicationTest; start(Stage): Theme.loadFonts(); view = new MainView();
+// view.addScreen("billing", "Billing", Feather.FILE_TEXT, KeyCode.F1, new Label("B"));
+// view.addScreen("stockin", "Stock in", Feather.PACKAGE, KeyCode.F5, new Label("S")); 1000 × 700 scene, Theme.apply
+@Test void railButtonsAndKeysSwitchScreens() {
+  assertThat(view.currentScreen()).isEqualTo("billing");
+  clickOn("#stockinNav");
+  assertThat(view.currentScreen()).isEqualTo("stockin");
+  assertThat(lookup("#stockinNav").queryAs(ToggleButton.class).isSelected()).isTrue();
+  type(KeyCode.F1);
+  assertThat(view.currentScreen()).isEqualTo("billing");
+  assertThat(lookup("#billingNav").queryAs(ToggleButton.class).isSelected()).isTrue();
+}
+@Test void clickingTheCurrentScreenKeepsIt() {
+  clickOn("#billingNav");
+  assertThat(view.currentScreen()).isEqualTo("billing");
+  assertThat(lookup("#billingNav").queryAs(ToggleButton.class).isSelected()).isTrue();
+}
+@Test void railButtonsShowTheirKeys() {
+  assertThat(lookup("#stockinNav .key").queryLabeled().getText()).isEqualTo("F5");
+}
+```
+
+`AppPathsTest` sets `medbilling.home` and expects that path back.
+
+- [ ] **Step 4: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='ThemeTest,MainViewTest,AppPathsTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
+
+- [ ] **Step 5: Implement.**
+  - `app.css` holds every colour, font and size; Java code only sets style classes. On `.root`: the looked-up colours `-mb-foil: #E8EDEB`, `-mb-sheet: #FFFFFF`, `-mb-ink: #1D2B27`, `-mb-muted: #56665F`, `-mb-line: #D2DBD7`, `-mb-green: #0B7A4B`, `-mb-green-dark: #08603A`, `-mb-green-tint: #E3F2EA`, `-mb-red: #B3261E`, `-mb-red-tint: #FBE9E7`, `-mb-amber: #8A5A00`, `-mb-amber-tint: #FFF3D6`; `-fx-font-family: "Atkinson Hyperlegible Next"`, `-fx-font-size: 16px`, background `-mb-foil`, text `-mb-ink`, `-fx-focus-color: -mb-green`. `.root.large-text` sets `-fx-font-size: 20px`. Every other size is in `em`: buttons and text fields at least `2.75em` tall, item names `1.0625em`, the amount to collect `2.5em`, keycaps `0.6875em`. Style classes the screens use: `rail`, `rail-button` (`:selected` → `-mb-green-tint` with `-mb-green-dark` text), `logo`, `key` (keycap: Mono SemiBold, `-mb-muted`, 1px border, white), `sheet` (white, `-mb-line` border, `0.875em` radius), `primary` (green, white bold text), `danger` (red text and border), `bill-chip`, `bill-chip-close`, `stepper`, `money`, `rupee` (Next), `digits` (`"Atkinson Hyperlegible Mono"`), `rx-tag` (red on `-mb-red-tint`), `expiry-soon` (amber on `-mb-amber-tint`), `message` with `ok` (green) and `error` (red), `missing` (2px `-mb-red` border), `hint` (dashed `-mb-line` border, muted text), `drag-over` (green dashed border), `receipt` (white, Mono), `icon` (`-fx-icon-color: -mb-muted; -fx-icon-size: 18`, 22 under `.large-text`). Semibold text uses `-fx-font-family: "Atkinson Hyperlegible Next SemiBold"`.
+  - `Theme.loadFonts` calls `Font.loadFont(Theme.class.getResourceAsStream("/fonts/<file>.ttf"), 16)` for each file. `apply` adds the stylesheet URL if missing, then adds or removes `large-text` on the root.
+  - `MainView`: a `ToggleGroup` holds the rail buttons; selecting one shows its screen, and clicking the current one keeps it selected. A `KEY_PRESSED` event filter on the view maps each screen's key to `show(id)` and consumes it. The logo is a `-mb-green` rounded square with a white cross (`SVGPath`). `statusLabel` (style class `muted`, wraps) sits at the bottom of the rail.
+  - `MoneyLabel`: `sign` is hidden (and unmanaged) when empty; the minus is U+2212.
+  - `Main.main` calls `Application.launch(MedBillingApp.class, args)` (needed to run from a plain jar). `MedBillingApp.start`: open `dataDir/medbilling.db`; `Backups.backupNow` into `dataDir/backups` and `prune(…, 30)`; build `Services` with the system clock, `DevicePrintGateway` and a single daemon-thread executor; `Theme.loadFonts()`; `buildMainView(services)`, `setStatus("Backed up today at " + h:mm a in lower case)`; a 1366 × 768 scene (minimum 1024 × 700) with `Theme.apply(scene, settings.largeText())`, titled `MedBilling — <shop name>`. `stop()`: back up again and close the database. `buildMainView` returns an empty `MainView` until Task 17 adds the first screen.
+
+- [ ] **Step 6: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add pom.xml desktop
+git commit -m "Add desktop shell with bundled fonts, theme and navigation rail"
+```
+
+---
+
+### Task 17: Billing screen
+
+Mockup: https://claude.ai/artifact/BNT3QTFn7Y4Nje8dqAGZD5 (the "Billing" and "Typing a name" boards).
+
+**Files:**
+- Create: `desktop/src/main/java/com/medbilling/desktop/{BillingPane,BillLinesTable,DiscountPicker,PrescriptionPanel,LinkCodeDialog}.java`
+- Create: `desktop/src/test/java/com/medbilling/desktop/{FakePrintGateway,BillingPaneTest}.java`
+- Modify: `MedBillingApp.buildMainView` (add `billing`, "Billing", `Feather.FILE_TEXT`, F1), `core/src/test/java/com/medbilling/core/TestData.java` (add `seededDb()`)
+
+**Interfaces:**
+- Consumes: `Services`, `Theme`, `Icons`, `MoneyLabel`, `MainView` (Task 16); `BillDraft`, `BillLine`, `BillTotals`, `Prescription` (Task 9); `BillService` (Task 10); `DraftBook` (Task 11); `Quantity`, `Percent`, `Expiry` (Task 2)
+- Produces:
+  - `BillingPane extends BorderPane` (`BillingPane(Services)`, `void removeIdleBills()`), node ids: `openBills` (`HBox` of bill chips), `newBillButton`, `scanField`, `qtyMinus`, `qtyField`, `qtyPlus`, `addButton`, `suggestions` (`ListView<Product>`), `messageLabel`, `billTitle`, `discountAllButton`, `discardButton`, `lines`, `emptyHint`, `phoneField`, `nameField`, `returningLabel`, `prescriptionPanel`, `itemsTotal`, `discountTotal`, `gstTotal`, `roundOff`, `totalLabel` (the last five are `MoneyLabel`s), `saveButton`, `saveNoPrintButton`
+  - `interface LineActions { void setUnits(int index, int units); void typeUnits(int index, String text); void editDiscount(int index, Node anchor); void remove(int index); }`
+  - `BillLinesTable extends TableView<BillLine>` (`BillLinesTable(LineActions, Clock)`, `void focusQuantity(int index)`); per-row nodes with style classes `line-minus`, `line-qty`, `line-plus`, `line-discount`, `line-remove`, `rx-tag`, `expiry-soon`
+  - `DiscountPicker`: `static void show(Node anchor, IntConsumer onPick)` (a `Popup`; ids `discount0`, `discount5`, `discount10`, `discount15`, `discount20`, `discountInput`, `discountOk`, `discountError`)
+  - `PrescriptionPanel extends VBox` (id `prescriptionPanel`; fields `patientName`, `patientAddress`, `doctorName`, `doctorAddress`): `void showFor(BillDraft draft)`, `Prescription read()`, `void markMissing(List<String> fields)`
   - `LinkCodeDialog.show(Window owner, String code, ProductSearch search)` → `Optional<Product>` (ids `linkSearch`, `linkResults`, `linkOk`)
-  - `PrescriptionDialog.show(Window owner, Prescription current, boolean needsPatientAddress)` → `Optional<Prescription>` (ids `patientName`, `patientAddress`, `doctorName`, `doctorAddress`, `prescriptionOk`)
   - `FakePrintGateway implements PrintGateway`: `List<Bill> receipts`, `List<StickerJob> stickerJobs`, `void failWith(String message)` (next calls throw `PrintFailedException(message)`)
   - `TestData.seededDb()`: in-memory db with DOLO, CEFIX, COFREX, METHYLPHEN saved; batches DL1 (DOLO, 2027-08, 3020, 140 → `MB0000001`), CF1 (CEFIX, 2027-03, 10900, 50 → `MB0000002`), SY1 (COFREX, 2027-08, 11500, 5 → `MB0000003`), MP1 (METHYLPHEN, 2027-05, 5000, 30 → `MB0000004`); EAN `8901234567890` linked to DOLO
 
-- [ ] **Step 1: Write the build file.** `desktop/pom.xml`: `core`, `core` test-jar (`<type>test-jar</type>`, test scope), javafx-controls, testfx-junit5, junit-jupiter, assertj-core. Surefire `argLine`: `-Dtestfx.robot=glass -Dprism.order=sw`. Add `desktop` to the parent's modules.
-
-- [ ] **Step 2: Write the failing tests.** `BillingPaneTest extends ApplicationTest`; `start(Stage)` builds `clock = new MutableClock(TestData.CLOCK)` and `Services.create(TestData.seededDb(), clock, fake, Runnable::run)`, and shows a `BillingPane` (kept in field `pane`) in a 1200 × 800 scene. `AppPathsTest` sets `medbilling.home` and expects that path back.
+- [ ] **Step 1: Write the failing tests.** `BillingPaneTest extends ApplicationTest`; `start(Stage)` builds `clock = new MutableClock(TestData.CLOCK)` and `Services.create(TestData.seededDb(), clock, fake, Runnable::run)`, calls `Theme.loadFonts()`, and shows a `BillingPane` (kept in field `pane`) in a 1278 × 768 scene (the space beside the rail on a 1366 × 768 screen) with `Theme.apply(scene, false)`.
 
 ```java
 @Test void knownPhoneFillsNameAndMovesToItems() {
   services.customers().remember("9848012345", "Ravi Kumar");
   clickOn("#phoneField").write("98480 12345").type(KeyCode.ENTER);
   assertThat(lookup("#nameField").queryTextInputControl().getText()).isEqualTo("Ravi Kumar");
+  assertThat(lookup("#returningLabel").query().isVisible()).isTrue();
   assertThat(lookup("#scanField").query().isFocused()).isTrue();
 }
 @Test void newPhoneAsksForNameAndIsRememberedOnSave() {
   clickOn("#phoneField").write("9000000001").type(KeyCode.ENTER);
   assertThat(lookup("#nameField").query().isFocused()).isTrue();
+  assertThat(lookup("#returningLabel").query().isVisible()).isFalse();
   write("Sita").type(KeyCode.ENTER);
   write("MB0000003").type(KeyCode.ENTER).type(KeyCode.F10);
   assertThat(services.customers().nameFor("9000000001")).contains("Sita");
@@ -1256,13 +1385,13 @@ git commit -m "Render barcode stickers and add the print gateway"
   write("2").type(KeyCode.ENTER);
   assertThat(lines()).extracting(BillLine::batchNo, BillLine::units, BillLine::discountBasisPoints)
       .containsExactly(tuple("DL1", 20, 1000));
-  assertThat(lookup("#totalLabel").queryLabeled().getText()).isEqualTo("Total ₹54.00");
+  assertThat(total()).isEqualTo("₹54.00");
   assertThat(lookup("#scanField").query().isFocused()).isTrue();
 }
 @Test void stickerScanAddsOnePackAndStaysInScanField() {
   clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);
   assertThat(lines()).extracting(BillLine::productName, BillLine::units).containsExactly(tuple("COFREX SYRUP 100ML", 1));
-  assertThat(lookup("#totalLabel").queryLabeled().getText()).isEqualTo("Total ₹115.00");
+  assertThat(total()).isEqualTo("₹115.00");
   assertThat(lookup("#scanField").query().isFocused()).isTrue();
 }
 @Test void unknownCodeIsLinkedOnceThenRecognised() {
@@ -1271,6 +1400,38 @@ git commit -m "Render barcode stickers and add the print gateway"
   assertThat(services.barcodes().findProductId("8909999999999")).contains(COFREX.id());
   clickOn("#scanField").write("8909999999999").type(KeyCode.ENTER);
   assertThat(lines()).extracting(BillLine::units).containsExactly(2);
+}
+@Test void everythingButTypingANameWorksWithTheMouse() {
+  clickOn("#scanField").write("dolo");
+  clickOn(lookup("#suggestions .list-cell").nth(0).queryAs(Node.class));   // adds one pack
+  assertThat(lines()).extracting(BillLine::units).containsExactly(10);
+  clickOn(lookup(".line-plus").queryButton());
+  assertThat(lines().get(0).units()).isEqualTo(20);
+  clickOn(lookup(".line-discount").queryButton()).clickOn("#discount5");
+  assertThat(lines().get(0).discountBasisPoints()).isEqualTo(500);
+  clickOn(lookup(".line-minus").queryButton());
+  assertThat(lines().get(0).units()).isEqualTo(10);
+  clickOn("#saveNoPrintButton");
+  assertThat(message()).isEqualTo("Saved bill 26-27/000001");
+  assertThat(lookup("#messageLabel").query().getStyleClass()).contains("ok");
+  assertThat(fake.receipts).isEmpty();
+}
+@Test void addButtonUsesTheStepperQuantity() {
+  clickOn("#scanField").write("dolo");
+  clickOn("#qtyPlus").clickOn("#qtyPlus");
+  assertThat(lookup("#qtyField").queryTextInputControl().getText()).isEqualTo("3");
+  clickOn("#addButton");
+  assertThat(lines()).extracting(BillLine::units).containsExactly(30);
+  assertThat(lookup("#qtyField").queryTextInputControl().getText()).isEqualTo("1");
+  clickOn("#qtyMinus");
+  assertThat(lookup("#qtyField").queryTextInputControl().getText()).isEqualTo("1");
+}
+@Test void lineMinusStopsAtOnePackAndBinRemovesTheLine() {
+  clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
+  assertThat(lookup(".line-minus").queryButton().isDisabled()).isTrue();
+  clickOn(lookup(".line-remove").queryButton());
+  assertThat(lines()).isEmpty();
+  assertThat(lookup("#emptyHint").queryLabeled().getText()).isEqualTo("Scan a pack, or type a medicine name above");
 }
 @Test void quantityDiscountAndDeleteKeys() {
   clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
@@ -1281,13 +1442,25 @@ git commit -m "Render barcode stickers and add the print gateway"
   type(KeyCode.DELETE);
   assertThat(lines()).isEmpty();
 }
-@Test void registerDrugAsksForPrescriptionThenSavesAndPrints() {
-  clickOn("#scanField").write("MB0000002").type(KeyCode.ENTER).type(KeyCode.F10);
-  clickOn("#patientName").write("Ravi Kumar");
-  clickOn("#doctorName").write("Dr. Rao");
+@Test void prescriptionPanelAppearsForH1AndSaveNamesWhatIsMissing() {
+  assertThat(lookup("#prescriptionPanel").query().isVisible()).isFalse();
+  services.customers().remember("9848012345", "Ravi Kumar");
+  clickOn("#phoneField").write("9848012345").type(KeyCode.ENTER);
+  write("MB0000002").type(KeyCode.ENTER);
+  assertThat(lookup("#lines .rx-tag").queryLabeled().getText()).isEqualTo("Rx H1");
+  assertThat(lookup(".expiry-soon").queryAll()).hasSize(1);                 // CF1 expires 03/27
+  assertThat(lookup("#prescriptionPanel").query().isVisible()).isTrue();
+  assertThat(lookup("#patientName").queryTextInputControl().getText()).isEqualTo("Ravi Kumar");
+  assertThat(lookup("#patientAddress").query().isVisible()).isFalse();
+  clickOn("#saveButton");
+  assertThat(message()).isEqualTo("Missing: doctor name, doctor address");
+  assertThat(lookup("#messageLabel").query().getStyleClass()).contains("error");
+  assertThat(lookup("#doctorName").query().getStyleClass()).contains("missing");
+  assertThat(lookup("#doctorName").query().isFocused()).isTrue();
+  write("Dr. Rao");
   clickOn("#doctorAddress").write("MG Road");
-  clickOn("#prescriptionOk");
-  assertThat(lookup("#messageLabel").queryLabeled().getText()).isEqualTo("Saved bill 26-27/000001");
+  clickOn("#saveButton");
+  assertThat(message()).isEqualTo("Saved bill 26-27/000001");
   assertThat(fake.receipts).extracting(Bill::billNo).containsExactly("26-27/000001");
   assertThat(lines()).isEmpty();
   assertThat(lookup("#phoneField").query().isFocused()).isTrue();
@@ -1295,8 +1468,7 @@ git commit -m "Render barcode stickers and add the print gateway"
 @Test void printingFailureStillSavesTheBill() {
   fake.failWith("Printer 'X' not found");
   clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER).type(KeyCode.F10);
-  assertThat(lookup("#messageLabel").queryLabeled().getText())
-      .isEqualTo("Saved bill 26-27/000001. Printing failed: Printer 'X' not found");
+  assertThat(message()).isEqualTo("Saved bill 26-27/000001. Printing failed: Printer 'X' not found");
   assertThat(services.bills().findByNumber("26-27/000001")).isPresent();
 }
 @Test void onlyExpiredStockIsExplained() {
@@ -1304,7 +1476,7 @@ git commit -m "Render barcode stickers and add the print gateway"
   services.products().save(old); services.search().upsert(old);
   TestData.batch(services.batches(), old, "O1", "2026-11", 1000, 10);
   clickOn("#scanField").write("oldmed").type(KeyCode.ENTER).type(KeyCode.ENTER);
-  assertThat(lookup("#messageLabel").queryLabeled().getText()).isEqualTo("Only expired stock (Exp 11/26)");
+  assertThat(message()).isEqualTo("Only expired stock (Exp 11/26)");
 }
 @Test void severalOpenBillsKeepTheirOwnItemsAndShareStock() {
   clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);   // COFREX SY1 has 5
@@ -1315,12 +1487,21 @@ git commit -m "Render barcode stickers and add the print gateway"
   type(KeyCode.ENTER).write("MB0000003").type(KeyCode.ENTER);
   assertThat(message()).isEqualTo("Out of stock (5 on other open bills)");
   write("MB0000001").type(KeyCode.ENTER);                          // DOLO on bill 2
-  push(KeyCode.CONTROL, KeyCode.DIGIT1);
+  clickOn(lookup(".bill-chip").nth(0).queryAs(Node.class));
   assertThat(lines()).extracting(BillLine::productName).containsExactly("COFREX SYRUP 100ML");
   type(KeyCode.F10);
   assertThat(message()).isEqualTo("Saved bill 26-27/000001");
   assertThat(openBills()).containsExactly("1. Walk-in  ₹27.00");
   assertThat(lines()).extracting(BillLine::productName).containsExactly("DOLO 650 TAB");
+}
+@Test void closingABillFromItsTab() {
+  clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
+  clickOn("#newBillButton");
+  clickOn(lookup(".bill-chip-close").nth(1).queryButton());          // empty: closes without asking
+  assertThat(openBills()).containsExactly("1. Walk-in  ₹27.00");
+  clickOn(lookup(".bill-chip-close").nth(0).queryButton());
+  clickOn("OK");                                                      // "Discard this bill?"
+  assertThat(openBills()).containsExactly("1. Walk-in  ₹0.00");
 }
 @Test void openBillsUntouchedForAnHourAreRemoved() {
   clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
@@ -1331,45 +1512,67 @@ git commit -m "Render barcode stickers and add the print gateway"
   assertThat(openBills()).containsExactly("1. Walk-in  ₹0.00");
   assertThat(lines()).isEmpty();
 }
+@Test void sixLinesFitOnACounterScreenWithoutScrolling() {
+  for (String name : List.of("EXTRA ONE TAB", "EXTRA TWO TAB")) {
+    Product p = TestData.product(name, "Testine");
+    services.products().save(p); services.search().upsert(p);
+    TestData.batch(services.batches(), p, name.substring(6, 9), "2027-06", 1000, 50);
+  }
+  clickOn("#scanField");
+  for (String code : List.of("MB0000001", "MB0000002", "MB0000003", "MB0000004"))   // MP1 is Schedule X
+    write(code).type(KeyCode.ENTER);
+  write("extra one").type(KeyCode.ENTER).type(KeyCode.ENTER);
+  write("extra two").type(KeyCode.ENTER).type(KeyCode.ENTER);
+  assertThat(lines()).hasSize(6);
+  assertThat(lookup("#lines .scroll-bar:vertical").queryAll()).noneMatch(Node::isVisible);
+  Node save = lookup("#saveButton").query();
+  assertThat(save.localToScene(save.getBoundsInLocal()).getMaxY()).isLessThanOrEqualTo(768);
+}
 // helpers: List<BillLine> lines() { return lookup("#lines").queryTableView().getItems(); }
 //          String message() { return lookup("#messageLabel").queryLabeled().getText(); }
-//          List<String> openBills() { texts of the ToggleButtons in #openBills, in order }
+//          String total() { return lookup("#totalLabel").<MoneyLabel>query().getText(); }
+//          List<String> openBills() { accessible texts of the ToggleButtons in #openBills, in order }
 ```
 
-- [ ] **Step 3: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='BillingPaneTest,AppPathsTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
+- [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest=BillingPaneTest -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
 
-- [ ] **Step 4: Implement.**
-  - `Main.main` calls `Application.launch(MedBillingApp.class, args)` (needed to run from a plain jar). `MedBillingApp.start`: open `dataDir/medbilling.db`; `Backups.backupNow` into `dataDir/backups` and `prune(…, 30)`; build `Services` with the system clock, `DevicePrintGateway` and a single daemon-thread executor; show `MainView` at 1280 × 800, titled `MedBilling — <shop name>`. `stop()`: back up again and close the database.
-  - **Open bills:** `BillingPane` edits one bill at a time from `drafts.open()`, starting with the first; if none are stored it calls `newDraft()`. `openBills` shows one toggle per open bill: `<n>. <label>  ₹<payable>`, plus ` (dd MMM)` when the bill was started before today. Toggles refresh after every change. F2 or `newBillButton` starts a new bill, switches to it and focuses `phoneField`. Clicking a toggle, Ctrl+1…9 or Ctrl+Tab switches bills. Switching reloads `phoneField`, `nameField` and `lines` from that bill and focuses `scanField`, or `phoneField` if the bill is empty.
-  - **Idle bills:** `removeIdleBills()` runs once when the pane is built and then every 60 seconds (a `Timeline`). It calls `drafts.removeIdle(Duration.ofMinutes(settings.draftExpiryMinutes()))`, reading the setting each time so a change applies without a restart. If any were removed, it shows `Removed 1 open bill untouched for <m> minutes` (or `Removed <n> open bills …`) and refreshes the toggles. If the bill on screen was among them, it shows the next open bill, or a new empty one when none are left.
-  - **Customer:** focus starts on `phoneField`. Enter there: blank goes to `scanField`. Otherwise normalize it (an error goes to `messageLabel` and focus stays) and call `draft.setCustomer`. A known number fills `nameField` and goes to `scanField`; an unknown one clears `nameField` and focuses it. Enter on `nameField` calls `draft.setCustomer` and goes to `scanField`.
-  - Typing in `scanField` refreshes `suggestions` (`search(text, 20)`, cell text `NAME  [N UNIT]` with `sellableUnits`). Up/Down move the selection while suggestions show. Enter: `scanner.resolve(text)`. A batch or product hit adds one pack (`packSize` units) and keeps focus. An unknown code-like text opens `LinkCodeDialog`, links the code and adds one pack. Other text picks the selected (or first) suggestion, puts `1` (selected) in `qtyField` and focuses it; with no suggestion it shows `Nothing found for '<text>'`. Enter on `qtyField` adds `Quantity.parseUnits(text, packSize)` of that item and returns to a cleared `scanField`; Esc there cancels it.
+- [ ] **Step 3: Implement.** Lay the screen out as the mockup; every key below is a shortcut for a visible control, and that control shows the key in a `key` label.
+  - **Layout:** top, `openBills`. Below it two columns. Left: the scan bar (`scanField` with `Icons.barcode()` and prompt `Scan a pack or type a medicine name`, then `qtyMinus`, `qtyField`, `qtyPlus`, `addButton` "Add"), `messageLabel`, then a `sheet`: header (`billTitle`, a line `<n> items. Started <h:mm am>.`, `discountAllButton` "Discount on all" with key `Ctrl F8`, `discardButton` "Discard bill" in `danger`), `lines`, `emptyHint` (style `hint`; `Scan a pack, or type a medicine name above` when the bill is empty, else `Scan the next pack, or type its name above`), and at the bottom a muted strip `Keys for the selected line:` F4 quantity, F8 discount, Del remove, Esc clear search. Right, a `sheet` 22em wide: `phoneField` and `nameField` side by side, `returningLabel` "Returning customer" (shown for a known phone), `prescriptionPanel`, the totals ("Items at MRP" `itemsTotal` = gross, "Discount" `discountTotal` = discount negated, "GST included" `gstTotal` = sum of the slabs' CGST + SGST, "Round off" `roundOff` signed, then "To collect" and `totalLabel` = payable at 2.5em), and at the bottom `saveButton` ("Save and print", printer icon, key `F10`, `primary`) and `saveNoPrintButton` ("Save without printing"). `billTitle` is `Bill for <customer name>`, else `Bill for <phone>`, else `Walk-in bill`.
+  - **Open bills:** `BillingPane` edits one bill at a time from `drafts.open()`, starting with the first; if none are stored it calls `newDraft()`. Each open bill is an `HBox` with style class `bill-chip`: a `ToggleButton` (number badge, label, amount as a `MoneyLabel`; accessible text `<n>. <label>  ₹<payable>`, plus ` (dd MMM)` when started before today) followed by a `bill-chip-close` button (× icon, tooltip "Discard bill"). Chips refresh after every change. `newBillButton` ("New bill", key `F2`) or F2 starts a new bill, switches to it and focuses `phoneField`. Clicking a chip, Ctrl+1…9 or Ctrl+Tab switches bills. Switching reloads the customer fields, prescription panel and `lines` from that bill and focuses `scanField`, or `phoneField` if the bill is empty.
+  - **Discarding:** `discardButton`, a chip's close button, or Esc on an empty `scanField` discard a bill. An empty bill closes without asking; otherwise an `Alert` asks "Discard this bill?" and OK calls `drafts.close`. Then the next open bill shows, or a new empty one.
+  - **Idle bills:** `removeIdleBills()` runs once when the pane is built and then every 60 seconds (a `Timeline`). It calls `drafts.removeIdle(Duration.ofMinutes(settings.draftExpiryMinutes()))`, reading the setting each time so a change applies without a restart. If any were removed, it shows `Removed 1 open bill untouched for <m> minutes` (or `Removed <n> open bills …`) and refreshes the chips. If the bill on screen was among them, it shows the next open bill, or a new empty one when none are left.
+  - **Customer:** focus starts on `phoneField`. Enter there: blank goes to `scanField`. Otherwise normalize it (an error goes to `messageLabel` and focus stays) and call `draft.setCustomer`. A known number fills `nameField`, shows `returningLabel` and goes to `scanField`; an unknown one clears `nameField` and focuses it. Enter on `nameField` calls `draft.setCustomer` and goes to `scanField`.
+  - **Typing and scanning:** typing in `scanField` refreshes `suggestions` (`search(text, 20)`), shown in a popup under `scanField`, as wide as it, while it has items. Each cell shows the name (bold), `<generic>, pack of <n>` (just the generic when pack size is 1), the MRP of the earliest-expiring sellable batch, and the stock: `<n> packs in stock` when `sellableUnits` divides by the pack size, else `<n> <UNIT> in stock`, or an `Out of stock` tag. Under the list a muted line reads `Click a medicine to add it, or use ↑ ↓ and Enter. Typos still match.` Up/Down move the selection. Enter: `scanner.resolve(text)`. A batch or product hit adds one pack (`packSize` units) and keeps focus. An unknown code-like text opens `LinkCodeDialog`, links the code and adds one pack. Other text picks the selected (or first) suggestion, puts `1` (selected) in `qtyField` and focuses it; with no suggestion it shows `Nothing found for '<text>'`. Enter on `qtyField` adds `Quantity.parseUnits(text, packSize)` of that item and returns to a cleared `scanField`; Esc there cancels it.
+  - **The same with the mouse:** clicking a suggestion adds `Quantity.parseUnits(qtyField text, packSize)` of it. `addButton` does what Enter does with the current text, except that a picked suggestion is added at once with the `qtyField` quantity instead of moving to `qtyField`. `qtyPlus` and `qtyMinus` add or take one from the whole number in `qtyField` (not below 1; anything that isn't a whole number becomes 1). After any add, `qtyField` goes back to `1`, `scanField` is cleared and focused.
   - `scanField` is cleared after every Enter, whether or not the item was added, so the next scan starts clean. Every core exception's message goes to `messageLabel`.
-  - Keys are caught by an event filter on the pane. F4 edits the selected line's quantity (`TextInputDialog`, editor id `qtyInput`). F8 sets the selected line's discount and Ctrl+F8 all lines' (`Percent.parse`, editor id `discountInput`). Both dialogs open with an empty editor. Delete removes the selected line, but only when the focused text field is empty, so Delete still edits text. Esc clears the scan text. When the scan text is already empty and the bill has content, it asks "Discard this bill?"; on OK it calls `drafts.close` and shows the next open bill, or a new empty one. The selected line defaults to the last line.
-  - `lines` has columns Item (name, plus ` [H]`, ` [H1]` or ` [X]` for prescription items), Batch, Exp, Qty (`Quantity.display`), MRP, Disc (`Percent.format` + `%`), Amount (the line's net). `totalLabel` = `Total ₹` + `payable.toIndianString()`.
-  - F10: `draft.setCustomer(phone, name)`; when `needsRegisterDetails()` and fields are missing, open `PrescriptionDialog` (patient address shown only when needed) and set the result; then `bills.finalizeBill`. Send `printing.printReceipt` to `background`, posting the outcome with `Platform.runLater`: `Saved bill <no>` or `Saved bill <no>. Printing failed: <message>`. Then call `drafts.close` on the saved bill and show the next open bill, focusing `scanField`. If no other bill is open, start a new empty one and focus `phoneField`. Any exception before saving goes to `messageLabel`, and the bill stays open.
+  - **Lines (`BillLinesTable`):** columns Item (name in bold, plus an `rx-tag` "Rx H", "Rx H1" or "Rx X"; second line the generic and pack as in suggestions), Batch (batch number in Mono; under it `Exp MM/YY`, with style `expiry-soon` when the expiry month is no more than 3 months after today's), Qty (a `stepper`: `line-minus`, `line-qty` text box, `line-plus`), MRP, Discount (`line-discount`, a rounded button reading `Percent.format(bp) + "%"`, tinted green when above 0), Amount (the line's net), and a `line-remove` bin button (tooltip "Remove"). Widths 31/15/19/10/9/10/6 %. Money columns are right-aligned Mono. The box shows `units ÷ packSize` when it divides evenly, else `<units>t`, with `Quantity.display` as its tooltip; Enter or leaving the box calls `typeUnits`. `line-plus` goes to the next whole pack above the current units and `line-minus` to the one below (one unit at a time when pack size is 1); `line-minus` is disabled when that would be 0. The selected line (clicked, else the last) has a green tint. `BillingPane` implements `LineActions` with `draft.setUnits`, `Quantity.parseUnits`, `DiscountPicker` and `draft.removeLine`, sending errors to `messageLabel`.
+  - **Discounts:** `DiscountPicker.show` opens a small popup under its anchor with `0%`, `5%`, `10%`, `15%`, `20%` buttons and a `discountInput` box (focused) with `discountOk`. A button, Enter or OK passes basis points to `onPick` and closes; a bad typed value shows `Percent.parse`'s message in `discountError` and stays open; Esc or a click outside closes. A line's discount button calls `draft.setLineDiscount`; `discountAllButton` calls `draft.setAllDiscounts`.
+  - **Keys:** an event filter on the pane. F4 calls `lines.focusQuantity(selected)` (focus and select its text). F8 opens `DiscountPicker` on the selected line's discount button, Ctrl+F8 on `discountAllButton`. Delete removes the selected line, but only when the focused text field is empty, so Delete still edits text. Esc clears the scan text, or discards as above when it is already empty. F10 fires `saveButton`.
+  - **Prescription panel:** visible (and managed) only while `draft.needsRegisterDetails()`, under a heading "Prescription" with an `rx-tag` "Needed for <first Rx item's name>". Fields in two columns: patient name and doctor name, then patient address (only when a line's schedule needs it) and doctor or clinic address. When the panel appears with a blank patient name, it takes the customer name. Every edit calls `draft.setPrescription(panel.read())`, so the details stay with the bill. `markMissing` puts style class `missing` on the named fields (names as in `missingPrescriptionFields`), clears it from the rest and focuses the first.
+  - **Saving:** `saveButton` (or F10) and `saveNoPrintButton` both call `draft.setCustomer(phone, name)` and `draft.setPrescription(panel.read())`. If `missingPrescriptionFields()` is not empty, show `Missing: ` + the names joined by `, ` and `markMissing` them, and stop. Otherwise `bills.finalizeBill`. `saveButton` then sends `printing.printReceipt` to `background`, posting the outcome with `Platform.runLater`: `Saved bill <no>` (style `ok`) or `Saved bill <no>. Printing failed: <message>` (style `error`); `saveNoPrintButton` shows `Saved bill <no>` without printing. Then call `drafts.close` on the saved bill and show the next open bill, focusing `scanField`. If no other bill is open, start a new empty one and focus `phoneField`. Any exception before saving goes to `messageLabel` (style `error`), and the bill stays open.
+  - `messageLabel` uses style `ok` for saved bills without a print failure and removed idle bills, `error` for everything else, and keeps its text until the next message.
 
-- [ ] **Step 5: Run** the same command. Expected: all PASS.
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 5: Commit**
 
 ```bash
-git add pom.xml desktop core/src/test
-git commit -m "Add desktop app with phone-first billing screen"
+git add desktop core/src/test
+git commit -m "Add billing screen with mouse controls on every line"
 ```
 
 ---
 
-### Task 17: Stock-in screen
+### Task 18: Stock-in screen
 
 **Files:**
 - Create: `desktop/src/main/java/com/medbilling/desktop/StockInPane.java`
-- Modify: `desktop/src/main/java/com/medbilling/desktop/MainView.java` (add tab "Stock In (F5)")
+- Modify: `MedBillingApp.buildMainView` (add `stockin`, "Stock in", `Feather.PACKAGE`, F5)
 - Test: `desktop/src/test/java/com/medbilling/desktop/StockInPaneTest.java`
 
 **Interfaces:**
-- Consumes: `Services` (Task 16); `InvoiceCsvParser`, `ParsedInvoice` (Task 7); `StockInService`, `StockInPreview`, `PreviewLine` (Task 8); `StickerJob`, `PrintGateway` (Task 15); `BarcodeRepository.hasCode` (Task 3)
-- Produces: `StockInPane extends BorderPane` (`StockInPane(Services)`, `void loadCsv(Path file)`), ids `distributorField`, `invoiceNoField`, `invoiceDatePicker`, `chooseCsvButton`, `previewTable` (`TableView<PreviewLine>`), `errorsList` (`ListView<String>`), `importButton`, `printStickersButton`, `stockInMessage`
+- Consumes: `Services`, `Theme`, `Icons` (Task 16); `FakePrintGateway`, `TestData.seededDb()` (Task 17); `InvoiceCsvParser`, `ParsedInvoice` (Task 7); `StockInService`, `StockInPreview`, `PreviewLine` (Task 8); `StickerJob`, `PrintGateway` (Task 15); `BarcodeRepository.hasCode` (Task 3)
+- Produces: `StockInPane extends BorderPane` (`StockInPane(Services)`, `void loadCsv(Path file)`, `boolean dropFiles(List<File> files)`), ids `distributorField`, `invoiceNoField`, `invoiceDatePicker`, `dropZone`, `chooseCsvButton`, `previewTable` (`TableView<PreviewLine>`), `errorsList` (`ListView<String>`), `importButton`, `printStickersButton`, `stockInMessage`
 
 - [ ] **Step 1: Write the failing tests** (`ApplicationTest`, seeded services, `@TempDir`):
 
@@ -1412,6 +1615,16 @@ static final String CSV = """
   assertThat(lookup("#errorsList").queryListView().getItems()).containsExactly("Row 2: expiry '13/27' not understood");
   assertThat(lookup("#importButton").queryButton().isDisabled()).isTrue();
 }
+@Test void droppingACsvFileLoadsItAndOtherFilesAreRefused() throws Exception {
+  clickOn("#distributorField").write("ABC Pharma");
+  clickOn("#invoiceNoField").write("INV-5");
+  Path file = Files.writeString(dir.resolve("drop.csv"), CSV);
+  assertThat(WaitForAsyncUtils.waitForAsyncFx(2000, () -> pane.dropFiles(List.of(file.toFile())))).isTrue();
+  assertThat(lookup("#previewTable").queryTableView().getItems()).hasSize(2);
+  Path photo = Files.writeString(dir.resolve("photo.jpg"), "x");
+  assertThat(WaitForAsyncUtils.waitForAsyncFx(2000, () -> pane.dropFiles(List.of(photo.toFile())))).isFalse();
+  assertThat(lookup("#stockInMessage").queryLabeled().getText()).isEqualTo("Drop a .csv file");
+}
 @Test void blankDistributorIsReported() throws Exception {
   clickOn("#invoiceNoField").write("INV-3");
   Path file = Files.writeString(dir.resolve("a.csv"), CSV);
@@ -1422,7 +1635,7 @@ static final String CSV = """
 
 - [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest=StockInPaneTest -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
 
-- [ ] **Step 3: Implement.** `loadCsv` reads UTF-8 and keeps the `ParsedInvoice`. The preview is rebuilt whenever the CSV, distributor, invoice number or date changes. The date defaults to today from the clock. `errorsList` shows `RowError.display()`, and `importButton` is enabled only when `canImport()`. Preview columns: Row, Item, New, Generic, Schedule, Disc %, Pack, Batch, Exp, Qty+Free, MRP, GST %. Generic (text) and Schedule (`ComboBoxTableCell`) are editable for new items; Disc % (`Percent.parse`) for every row. Edits go through `replaceProduct`, and an error message goes to `stockInMessage`. Import: `commit`, then `Imported <n lines> items from <invoice no>`. Keep sticker jobs for touched batches whose product has no linked code, with copies = packs + free summed per batch. Then clear the CSV, fields and table. `printStickersButton` is hidden by default. After an import it is shown only when `settings().load().labelPrinter()` is not blank and there are sticker jobs; the setting is read at import time, so a change in Settings applies without a restart. Nothing prints until the button is clicked. Printing runs on `background`: `Sent <n> stickers to the label printer` or `Printing failed: <message>`. `chooseCsvButton` opens a `FileChooser` (`*.csv`) and calls `loadCsv`.
+- [ ] **Step 3: Implement.** `loadCsv` reads UTF-8 and keeps the `ParsedInvoice`. The preview is rebuilt whenever the CSV, distributor, invoice number or date changes. The date defaults to today from the clock. `errorsList` shows `RowError.display()`, and `importButton` is enabled only when `canImport()`. Preview columns: Row, Item, New, Generic, Schedule, Disc %, Pack, Batch, Exp, Qty+Free, MRP, GST %. Generic (text) and Schedule (`ComboBoxTableCell`) are editable for new items; Disc % (`Percent.parse`) for every row. Edits go through `replaceProduct`, and an error message goes to `stockInMessage`. Import: `commit`, then `Imported <n lines> items from <invoice no>`. Keep sticker jobs for touched batches whose product has no linked code, with copies = packs + free summed per batch. Then clear the CSV, fields and table. `printStickersButton` is hidden by default. After an import it is shown only when `settings().load().labelPrinter()` is not blank and there are sticker jobs; the setting is read at import time, so a change in Settings applies without a restart. Nothing prints until the button is clicked. Printing runs on `background`: `Sent <n> stickers to the label printer` or `Printing failed: <message>`. Layout: the invoice fields in one row at the top; under them `dropZone`, a `hint` box with an upload icon, `Drop the distributor's CSV file here` and `chooseCsvButton` ("Choose file"); then `errorsList` (only while it has items, red text), `previewTable`, and a bottom row with `importButton` ("Import", `primary`), `printStickersButton` and `stockInMessage`. Once a file is loaded the drop zone shrinks to one line naming the file, still accepting a new drop. `dropZone` accepts a drag (`TransferMode.COPY`, style `drag-over` while it hovers) when it carries a file ending in `.csv` (any case), and on drop calls `dropFiles`, which loads the first `.csv` and returns true, or shows `Drop a .csv file` and returns false. `chooseCsvButton` opens a `FileChooser` (`*.csv`) and calls `loadCsv`.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.
 
@@ -1435,18 +1648,18 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
 
 ---
 
-### Task 18: Bills and settings screens
+### Task 19: Bills and settings screens
 
 **Files:**
 - Create: `desktop/src/main/java/com/medbilling/desktop/{BillsPane,SettingsPane}.java`
-- Modify: `desktop/src/main/java/com/medbilling/desktop/MainView.java` (tabs "Bills (F6)", "Settings (F9)"; F1/F5/F6/F9 select tabs)
-- Test: `desktop/src/test/java/com/medbilling/desktop/{BillsPaneTest,SettingsPaneTest,MainViewTest}.java`
+- Modify: `MedBillingApp.buildMainView` (add `bills`, "Bills", `Feather.ARCHIVE`, F6 and `settings`, "Settings", `Feather.SLIDERS`, F9)
+- Test: `desktop/src/test/java/com/medbilling/desktop/{BillsPaneTest,SettingsPaneTest}.java`
 
 **Interfaces:**
-- Consumes: `Services` (Task 16); `BillService`, `Bill` (Task 10); `ScheduleRegister` (Task 12); `SettingsRepository`, `ShopProfile` (Task 13); `PrinterOutput.printerNames` (Task 14)
+- Consumes: `Services`, `Theme`, `Icons` (Task 16); `FakePrintGateway`, `TestData.seededDb()` (Task 17); `BillService`, `Bill` (Task 10); `ScheduleRegister` (Task 12); `SettingsRepository`, `ShopProfile` (Task 13); `ReceiptFormatter`, `PrinterOutput.printerNames` (Task 14)
 - Produces:
-  - `BillsPane extends BorderPane` (`BillsPane(Services)`, `void refresh()`, `void exportRegister(Path file, LocalDate from, LocalDate to)`), ids `billsDate`, `billsTable` (`TableView<Bill>`), `reprintButton`, `cancelBillButton`, `registerFrom`, `registerTo`, `exportRegisterButton`, `billsMessage`
-  - `SettingsPane extends BorderPane` (`SettingsPane(Services)`), ids `shopName`, `shopAddress`, `shopPhone`, `shopGstin`, `shopDl`, `receiptPrinter`, `receiptWidth`, `labelPrinter`, `draftExpiryMinutes`, `saveSettingsButton`, `settingsMessage`
+  - `BillsPane extends BorderPane` (`BillsPane(Services)`, `void refresh()`, `void exportRegister(Path file, LocalDate from, LocalDate to)`), ids `billsDate`, `billsTable` (`TableView<Bill>`), `billPreview`, `reprintButton`, `cancelBillButton`, `registerFrom`, `registerTo`, `exportRegisterButton`, `billsMessage`
+  - `SettingsPane extends BorderPane` (`SettingsPane(Services)`), ids `shopName`, `shopAddress`, `shopPhone`, `shopGstin`, `shopDl`, `receiptPrinter`, `receiptWidth`, `labelPrinter`, `draftExpiryMinutes`, `largeText`, `saveSettingsButton`, `settingsMessage`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1455,7 +1668,10 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
 @Test void listsReprintsAndCancels() {
   TableView<Bill> table = lookup("#billsTable").queryTableView();
   assertThat(table.getItems()).extracting(Bill::billNo).containsExactly("26-27/000001");
-  interact(() -> table.getSelectionModel().select(0));
+  assertThat(lookup("#reprintButton").queryButton().isDisabled()).isTrue();
+  clickOn(lookup("#billsTable .table-row-cell").nth(0).queryAs(Node.class));
+  assertThat(lookup("#billPreview .label").queryAllAs(Label.class)).extracting(Label::getText)
+      .anyMatch(t -> t.contains("26-27/000001"));
   clickOn("#reprintButton");
   assertThat(fake.receipts).hasSize(1);
   clickOn("#cancelBillButton"); clickOn("OK");
@@ -1481,24 +1697,22 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
   clickOn("#saveSettingsButton");
   assertThat(services.settings().draftExpiryMinutes()).isEqualTo(30);
 }
-// MainViewTest
-@Test void functionKeysSwitchTabs() {
-  type(KeyCode.F5);
-  assertThat(lookup("#tabs").<TabPane>query().getSelectionModel().getSelectedItem().getText()).isEqualTo("Stock In (F5)");
-  type(KeyCode.F1);
-  assertThat(lookup("#tabs").<TabPane>query().getSelectionModel().getSelectedItem().getText()).isEqualTo("Billing (F1)");
+@Test void largeTextAppliesAtOnce() {
+  clickOn("#largeText");
+  clickOn("#saveSettingsButton");
+  assertThat(services.settings().largeText()).isTrue();
+  assertThat(lookup("#largeText").query().getScene().getRoot().getStyleClass()).contains("large-text");
 }
 ```
 
-- [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='BillsPaneTest,SettingsPaneTest,MainViewTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
+- [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='BillsPaneTest,SettingsPaneTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
 
 - [ ] **Step 3: Implement.**
-  - `BillsPane`: `billsDate` defaults to today; the table shows Bill no, Time, Customer, Items, Total, Status (`Cancelled`/blank) for `billsOn(date)`.
+  - `BillsPane`: `billsDate` defaults to today; the table (left) shows Bill no, Time, Customer, Items, Total, Status (a red `Cancelled` tag, else blank) for `billsOn(date)`. With no bills it shows `No bills on <d MMM yyyy>`. On the right, `billPreview` (style `receipt`, 24em wide) shows the selected bill as the customer's receipt, one Mono `Label` per line of `ReceiptFormatter.format(bill, settings.load())`, with `reprintButton` ("Reprint", printer icon) and `cancelBillButton` ("Cancel bill", `danger`) under it; both are disabled until a bill is selected.
   - Reprint sends the selected bill to `printing` on `background`.
   - Cancel asks a confirmation `Alert` ("Cancel bill <no>? Stock will be returned.") and refreshes.
   - `exportRegisterButton` opens a save `FileChooser` and calls `exportRegister`. It writes `writeCsv(entries(from, to))` and sets `Saved register to <file name>`.
-  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. The label printer's prompt text reads `Leave empty if you don't print stickers`. `draftExpiryMinutes` is a text field labelled `Remove unsaved open bills after (minutes, 0 = never)`. Save stores the profile and `setDraftExpiryMinutes`, then shows `Settings saved`. A value that isn't a whole number, or is out of range, shows the repository's message and saves nothing.
-  - `MainView` handles F1, F5, F6 and F9 with scene accelerators.
+  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. The label printer's prompt text reads `Leave empty if you don't print stickers`. `draftExpiryMinutes` is a text field labelled `Remove unsaved open bills after (minutes, 0 = never)`. `largeText` is a `CheckBox` "Large text (for a screen across the counter)". Save stores the profile, `setDraftExpiryMinutes` and `setLargeText`, calls `Theme.apply(getScene(), largeText)`, then shows `Settings saved`. The fields sit in labelled groups (Shop, Printers, Billing, Display) on one scrolling page. A value that isn't a whole number, or is out of range, shows the repository's message and saves nothing.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.
 
@@ -1511,11 +1725,11 @@ git commit -m "Add bills, register export and settings screens"
 
 ---
 
-### Task 19: Packaging, CI and README
+### Task 20: Packaging, CI and README
 
 **Files:**
-- Modify: `desktop/pom.xml` (shade plugin), `desktop/src/main/java/com/medbilling/desktop/MedBillingApp.java` (`--smoke-test`), `README.md`
-- Create: `.github/workflows/build.yml`
+- Modify: `desktop/pom.xml` (shade plugin; javafx-swing in test scope), `desktop/src/main/java/com/medbilling/desktop/MedBillingApp.java` (`--smoke-test`), `README.md`
+- Create: `.github/workflows/build.yml`, `desktop/src/test/java/com/medbilling/desktop/ScreenshotsTest.java`
 
 **Interfaces:**
 - Consumes: the whole app
@@ -1531,17 +1745,25 @@ mvn -q -DskipTests package && H=$(mktemp -d) && xvfb-run -a java -Dmedbilling.ho
 
 Expected: `exit=0`; `$H` holds `medbilling.db` and `backups/`, and `backups` holds `medbilling-<today>.db`.
 
-- [ ] **Step 3: Write `.github/workflows/build.yml`.** On push and pull request:
+- [ ] **Step 3: Look at every screen.** `ScreenshotsTest extends ApplicationTest` runs only with `-Dscreenshots=<folder>` (`@EnabledIfSystemProperty(named = "screenshots", matches = ".+")`). It builds `MedBillingApp.buildMainView` over `TestData.seededDb()` in a 1366 × 768 scene, fills the billing screen like the mockup (customer Ravi Kumar 9848012345; DOLO 2 packs, CEFIX 1 pack, COFREX 1; a second open bill), and saves `billing.png`, `billing-large.png` (Large text), `billing-search.png` (with `dolo` typed), `stock-in.png` (with the Task 18 CSV loaded), `bills.png` (one saved bill selected) and `settings.png`, using `scene.snapshot` and `SwingFXUtils` + `ImageIO`.
+
+```bash
+xvfb-run -a mvn -q -pl desktop -am verify -Dtest=ScreenshotsTest -Dsurefire.failIfNoSpecifiedTests=false -Dscreenshots=$PWD/desktop/target/screenshots && ls desktop/target/screenshots
+```
+
+Expected: six PNGs. Open each one and compare it with the mockup and the spec's Look and feel section. Fix, before going on: text cut off or overlapping, numbers not lined up on the right, a ₹ shown as a box, a control under 44 px tall, a button with only a key and no words, or anything needing a scroll on `billing.png`. Send the PNGs with the final report.
+
+- [ ] **Step 4: Write `.github/workflows/build.yml`.** On push and pull request:
   - Job `test` (ubuntu-latest): checkout, setup-java Temurin 21 with Maven cache, `xvfb-run -a mvn -B verify`.
   - Job `windows-app` (windows-latest, needs `test`): `mvn -B -DskipTests package`, then `jpackage --type app-image --name MedBilling --input desktop/target/dist --main-jar medbilling.jar --main-class com.medbilling.desktop.Main --dest out`. Zip `out/MedBilling` and upload it as artifact `MedBilling-windows`.
 
-- [ ] **Step 4: Rewrite `README.md`.** Cover what the app does (one paragraph), how to run it (`mvn -DskipTests package`, then `java -jar desktop/target/dist/medbilling.jar`), how to test (`xvfb-run -a mvn verify` on Linux, `mvn verify` on Windows), where data and backups live, the invoice CSV columns accepted (the alias list from Task 7) and the billing keys (F1, F4, F5, F6, F8, Ctrl+F8, F9, F10, Del, Esc).
+- [ ] **Step 5: Rewrite `README.md`.** Cover what the app does (one paragraph), how to run it (`mvn -DskipTests package`, then `java -jar desktop/target/dist/medbilling.jar`), how to test (`xvfb-run -a mvn verify` on Linux, `mvn verify` on Windows), where data and backups live, the invoice CSV columns accepted (the alias list from Task 7) and the keyboard shortcuts (F1, F2, F4, F5, F6, F8, Ctrl+F8, F9, F10, Del, Esc, Ctrl+1…9, Ctrl+Tab), noting that each one is also a button on screen, and the font licence (SIL OFL, in `desktop/src/main/resources/fonts`).
 
-- [ ] **Step 5: Run the full suite** `xvfb-run -a mvn -q verify`. Expected: BUILD SUCCESS, all tests pass.
+- [ ] **Step 6: Run the full suite** `xvfb-run -a mvn -q verify`. Expected: BUILD SUCCESS, all tests pass.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add desktop/pom.xml desktop/src/main README.md .github
+git add desktop/pom.xml desktop/src README.md .github
 git commit -m "Package runnable app, add CI with Windows build, document usage"
 ```

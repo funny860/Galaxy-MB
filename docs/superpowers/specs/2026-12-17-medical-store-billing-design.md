@@ -69,6 +69,8 @@ screen, so it comes first.
   code. This is the shop's choice: it is off unless a label printer is set.
 - Schedule H1/X register is kept automatically.
 - Works with no internet, ever. Nothing in part 1 makes a network call.
+- Looks and feels like a well-made modern app. Every action has a visible button
+  that works with a mouse or a touch screen; keys are shortcuts, never the only way.
 
 ### Non-goals (for part 1)
 
@@ -88,19 +90,24 @@ customer's last bill** for regular (chronic) medicines, with one key press.
 
 ### The billing screen
 
+Mockup: https://claude.ai/artifact/BNT3QTFn7Y4Nje8dqAGZD5 (billing screen, and
+the list that appears while typing a name).
+
 ```
- Open bills: [1. Ravi Kumar ₹163.00] [2. Walk-in ₹54.00] [+ New bill F2]
- Phone ▸ 98480 12345    Name ▸ Ravi Kumar (returning)
- Scan / type ▸ dolo_                       Qty ▸ 2
- ┌ DOLO 650 TAB          [140 TAB] ┐
- └ DOLONEX DT TAB        [ 30 TAB] ┘
- ────────────────────────────────────────────────────────────────────
- Item              Batch    Exp     Qty     MRP     Disc   Amount
- DOLO 650 TAB      DL4471   08/27   2x10    30.20   10%     54.36
- CEFIX 200 [H1]    CF0923   03/27   1x10   109.00    0%    109.00
- ────────────────────────────────────────────────────────────────────
- F4 qty · F8 line discount · Ctrl+F8 all lines · Del remove · F10 save
-                                                    Total ₹163.00
+ Billing  │ [1 Ravi Kumar ₹273.00 ×] [2 Walk-in ₹54.00 ×] [+ New bill F2]
+   F1     │
+ Stock in │ [▥ Scan a pack or type a medicine name        ] [− 1 +] [Add] │ Phone [98480 12345]
+   F5     │                                                             │ Name  [Ravi Kumar ]
+ Bills    │ Bill for Ravi Kumar          [% Discount on all] [Discard]  │ Returning customer
+   F6     │ Item             Batch   Qty       MRP   Disc  Amount       │──────────────────────
+ Settings │ DOLO 650 TAB     DL4471  [− 2 +]  30.20  (10%)  54.36  [bin]│ Prescription (H1)
+   F9     │ CEFIX 200 Rx H1  CF0923  [− 1 +] 109.00  ( 0%) 109.00  [bin]│ Patient  Doctor
+          │ COFREX SYRUP     SY1182  [− 1 +] 115.00  ( 5%) 109.25  [bin]│ Doctor address
+          │ ┄┄┄┄ Scan the next pack, or type its name above ┄┄┄┄┄┄┄┄┄┄  │──────────────────────
+          │                                                             │ Items, Discount, GST
+          │                                                             │ To collect  ₹273.00
+Backed up │ Keys for the selected line: F4 qty  F8 discount  Del  Esc   │ [Save and print  F10]
+ 9:12 am  │                                                             │ [Save without printing]
 ```
 
 **Customer first.** The bill opens on the phone field. Enter on a known number
@@ -119,24 +126,37 @@ name is remembered for next time. Enter on an empty phone skips straight to item
    jumps to the quantity box (pre-filled with one pack). Type `2` for two packs or
    `15t` for fifteen loose units, Enter, and the item is added.
 
-Scanning the same batch again adds another pack to its line. F4 changes the
-selected line's quantity. Each line's discount starts at the item's default
-discount; F8 changes it for the selected line, Ctrl+F8 for every line. F10 saves
-and prints. If the bill has H1 or X items, it first asks for patient and doctor
-details.
+The same three steps work with the mouse: click a suggestion to add one pack, or
+set the packs with the − and + buttons next to the field and press Add.
+
+Scanning the same batch again adds another pack to its line. Every line has its own
+controls: − and + change it by one pack, the box takes a typed quantity, the
+discount button opens a small editor with 0%, 5%, 10%, 15% and 20% to tap or any
+other number to type, and the bin button removes the line. "Discount on all" does
+the same for every line. Each line's discount starts at the item's default
+discount. Keys do the same on the selected line: F4 quantity, F8 discount, Ctrl+F8
+every line's discount, Del remove.
+
+When the bill has H1 or X items, a Prescription panel appears on the right with
+patient name (filled from the customer), doctor name and doctor address, plus
+patient address for X. "Save and print" (F10) saves and prints; if a needed detail
+is missing it doesn't save, and instead highlights that field and says what is
+missing. "Save without printing" saves only.
 
 **Several customers at once.** A bill stays open (a draft) until it is saved or
 discarded, so the pharmacist can start a bill for the next customer while the first
 one waits.
 
-- **Starting and switching:** F2 starts another bill. Ctrl+Tab or Ctrl+1…9 switches
-  between open bills, and each keeps its own customer, items, discounts and
-  prescription details.
+- **Starting and switching:** "New bill" (F2) starts another bill. Each open bill
+  is a tab along the top showing its number, customer and amount; clicking it (or
+  Ctrl+Tab, Ctrl+1…9) switches to it. Each keeps its own customer, items,
+  discounts and prescription details.
 - **Shared stock:** a strip on one open bill counts as taken for the others, so two
   bills never promise the same stock. The message says so: "Out of stock (5 on
   other open bills)". The stock itself only goes down when a bill is saved.
 - **Saving and discarding:** saving a bill closes it and shows the next open one.
-  Esc on an empty scan field asks "Discard this bill?".
+  The × on a bill's tab, the "Discard bill" button, or Esc on an empty scan field
+  asks "Discard this bill?". An empty bill closes without asking.
 - **Power cuts:** open bills are kept on disk, so a power cut or restart doesn't
   lose them (within the time limit below). A bill left open from an earlier day
   shows its date.
@@ -150,7 +170,8 @@ one waits.
 
 ### Stock-in
 
-The distributor's CSV is loaded with the distributor name, invoice number and date.
+The distributor's CSV is dropped onto the screen (or picked with "Choose file"),
+with the distributor name, invoice number and date.
 The header row is found automatically (junk rows above it are fine) by matching
 column names. Every row is checked; any error blocks the whole import and is shown
 with its row number. Every row shows the item's default discount: items not seen
@@ -179,21 +200,52 @@ prints on its own, and shops without a label printer never see the button.
 
 ### After a bill is saved
 
-A Bills screen lists a day's bills with reprint and cancel. Cancel restores stock and
-marks the bill cancelled. The H1/X register for a date range exports to CSV (for an
+A Bills screen lists a day's bills; clicking one shows the bill as the customer's
+receipt, with Reprint and Cancel buttons. Cancel restores stock and marks the bill
+cancelled. The H1/X register for a date range exports to CSV (for an
 inspector or to print).
 
 ### Settings, printing, backups
 
 - Shop profile: name, address, phone, GSTIN, drug licence numbers, receipt printer,
   receipt width (58 mm = 32 characters, 80 mm = 48), label printer (left empty by
-  shops that don't use stickers), and how long an untouched open bill is kept
-  (default 60 minutes; 0 = until saved or discarded).
+  shops that don't use stickers), how long an untouched open bill is kept
+  (default 60 minutes; 0 = until saved or discarded), and text size (Normal or
+  Large, for a screen across the counter or older eyes).
 - Receipts go to an ESC/POS thermal printer as raw text ("Rs." not "₹": most
   thermal printers can't print ₹). Stickers are 50 × 25 mm labels with a Code 128
   barcode, product name, batch, expiry and MRP.
 - All data is one SQLite file in the shop PC's app-data folder. A copy is saved to
   a backups folder at start and exit, one per day, last 30 kept.
+
+### Look and feel
+
+The screen is built for a shop counter: read at arm's length, used in a hurry,
+sometimes with a touch screen.
+
+- **Layout:** a left rail switches between Billing, Stock in, Bills and Settings,
+  each button showing its key (F1, F5, F6, F9), with the time of the last backup at
+  its foot. Everything on the billing screen is
+  visible at once on a 1366 × 768 screen, the most common shop PC size, with no
+  scrolling for a bill of up to six lines.
+- **Type:** Atkinson Hyperlegible Next for words, Atkinson Hyperlegible Mono for
+  amounts, batch numbers and codes so digits line up and 0/O and 1/l never look
+  alike. Both fonts ship inside the app (they are open source), so nothing is
+  downloaded. Mono has no ₹ sign, so ₹ is always drawn in Next. Item names 17 px,
+  the amount to collect 40 px.
+- **Colour:** a pale grey-green background (#E8EDEB) with white sheets, dark green
+  ink (#1D2B27), chemist green for the main action and selection (#0B7A4B), red only
+  for Rx tags, removals and errors (#B3261E), amber for stock expiring within 3
+  months (#8A5A00 on #FFF3D6). Every text colour passes 4.5:1 contrast.
+- **Sizes:** buttons and fields are at least 44 px tall so a finger can hit them.
+  Keyboard focus always shows as a green outline.
+- **Icons:** Feather line icons (open source, shipped with the app) next to words,
+  never instead of them, except the bin and × which also have tooltips.
+- **Messages:** one message line under the scan field, green for done ("Saved bill
+  26-27/000123"), red for problems ("Out of stock (5 on other open bills)"). It
+  stays until the next action. Empty screens say what to do next ("Scan the next
+  pack, or type its name above").
+- **Text size:** Large scales every size by 1.25.
 
 ### Tech (my calls)
 
@@ -225,5 +277,4 @@ inspector or to print).
 
 ## Left to the builder
 
-Screen layout details beyond the sketch, fonts, colours, label typography,
-and log format.
+Spacing details beyond the mockup, label typography, and log format.
