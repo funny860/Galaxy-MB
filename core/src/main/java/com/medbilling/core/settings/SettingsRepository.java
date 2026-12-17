@@ -9,6 +9,9 @@ import java.util.Map;
 
 /** Shop settings, stored as key/value rows; a missing key takes its default. */
 public final class SettingsRepository {
+    /** What to say when the open-bill time limit is not a whole number from 0 to 1440. */
+    public static final String EXPIRY_RANGE = "Enter minutes from 0 to 1440 (0 keeps open bills until saved)";
+
     static final String SHOP_NAME = "shop.name";
     static final String SHOP_ADDRESS = "shop.address";
     static final String SHOP_PHONE = "shop.phone";
@@ -58,7 +61,7 @@ public final class SettingsRepository {
 
     public void setDraftExpiryMinutes(int minutes) {
         if (minutes < 0 || minutes > 1440) {
-            throw new IllegalArgumentException("Enter minutes from 0 to 1440 (0 keeps open bills until saved)");
+            throw new IllegalArgumentException(EXPIRY_RANGE);
         }
         put(DRAFT_EXPIRY, Integer.toString(minutes));
     }

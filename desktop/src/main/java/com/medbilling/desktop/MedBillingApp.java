@@ -75,6 +75,10 @@ public final class MedBillingApp extends Application {
         MainView view = new MainView();
         view.addScreen("billing", "Billing", Feather.FILE_TEXT, KeyCode.F1, new BillingPane(services));
         view.addScreen("stockin", "Stock in", Feather.PACKAGE, KeyCode.F5, new StockInPane(services));
+        BillsPane bills = new BillsPane(services);
+        view.addScreen("bills", "Bills", Feather.ARCHIVE, KeyCode.F6, bills);
+        view.addScreen("settings", "Settings", Feather.SLIDERS, KeyCode.F9, new SettingsPane(services));
+        bills.sceneProperty().addListener((o, a, b) -> bills.refresh());
         return view;
     }
 

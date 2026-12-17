@@ -621,3 +621,33 @@
 .errors-list .list-cell {
     -fx-text-fill: -mb-red;
 }
+
+/* Bills and settings */
+
+.bills-pane, .settings-pane {
+    -fx-padding: 1em;
+}
+
+.bill-preview-sheet {
+    -fx-pref-width: 24em;
+    -fx-min-width: 24em;
+    -fx-max-width: 24em;
+}
+
+.receipt-scroll, .settings-scroll {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.receipt-line {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+    -fx-font-size: 0.8125em;
+}
+
+.settings-page {
+    -fx-padding: 0 0 1em 0;
+}
+
+.settings-bottom {
+    -fx-padding: 0.75em 0 0 0;
+}
