@@ -16,7 +16,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import javafx.application.Application;
 import javafx.scene.Scene;
+import javafx.scene.input.KeyCode;
 import javafx.stage.Stage;
+import org.kordamp.ikonli.feather.Feather;
 
 /** The counter app. */
 public final class MedBillingApp extends Application {
@@ -70,7 +72,9 @@ public final class MedBillingApp extends Application {
 
     /** The main window's screens. */
     static MainView buildMainView(Services services) {
-        return new MainView();
+        MainView view = new MainView();
+        view.addScreen("billing", "Billing", Feather.FILE_TEXT, KeyCode.F1, new BillingPane(services));
+        return view;
     }
 
     private String backUp() {

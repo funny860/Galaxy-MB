@@ -1,7 +1,10 @@
 package com.medbilling.core;
 
+import com.medbilling.core.catalog.BarcodeRepository;
 import com.medbilling.core.catalog.Product;
+import com.medbilling.core.catalog.ProductRepository;
 import com.medbilling.core.catalog.Schedule;
+import com.medbilling.core.db.Database;
 import com.medbilling.core.money.Money;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
@@ -38,6 +41,25 @@ public final class TestData {
     /** Inserts a batch with purchase rate zero; {@code yyyyMm} like {@code 2027-08}. */
     public static Batch batch(BatchRepository repo, Product p, String batchNo, String yyyyMm, long mrpPaise, int units) {
         return repo.insert(p.id(), batchNo, YearMonth.parse(yyyyMm), Money.ofPaise(mrpPaise), Money.ZERO, units);
+    }
+
+    /**
+     * An in-memory shop: DOLO, CEFIX, COFREX and METHYLPHEN with batches DL1 (MB0000001, 140), CF1 (MB0000002, 50),
+     * SY1 (MB0000003, 5) and MP1 (MB0000004, 30); EAN 8901234567890 is DOLO.
+     */
+    public static Database seededDb() {
+        Database db = Database.inMemory();
+        ProductRepository products = new ProductRepository(db, CLOCK);
+        for (Product p : new Product[] {DOLO, CEFIX, COFREX, METHYLPHEN}) {
+            products.save(p);
+        }
+        BatchRepository batches = new BatchRepository(db, CLOCK);
+        batch(batches, DOLO, "DL1", "2027-08", 3020, 140);
+        batch(batches, CEFIX, "CF1", "2027-03", 10900, 50);
+        batch(batches, COFREX, "SY1", "2027-08", 11500, 5);
+        batch(batches, METHYLPHEN, "MP1", "2027-05", 5000, 30);
+        new BarcodeRepository(db, CLOCK).link("8901234567890", DOLO.id());
+        return db;
     }
 
     /** A clock tests can move forward. */

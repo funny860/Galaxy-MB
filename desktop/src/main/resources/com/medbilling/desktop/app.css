@@ -399,3 +399,207 @@
     -fx-text-fill: -mb-ink;
     -fx-fill: -mb-ink;
 }
+
+/* Billing screen */
+
+.mono {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.billing-pane {
+    -fx-padding: 0.75em 1em 1em 1em;
+}
+
+.open-bills-bar {
+    -fx-padding: 0 0 0.75em 0;
+}
+
+.bill-chip.current {
+    -fx-background-color: -mb-green, -mb-green-tint;
+}
+
+.bill-chip-button, .bill-chip-button:hover, .bill-chip-button:selected, .bill-chip-button:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0 0.25em 0 0;
+    -fx-min-height: 2.5em;
+}
+
+.bill-chip.current .chip-label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-text-fill: -mb-green-dark;
+}
+
+.chip-number {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 0.75em;
+    -fx-text-fill: white;
+    -fx-background-color: -mb-muted;
+    -fx-background-radius: 999;
+    -fx-min-width: 1.75em;
+    -fx-alignment: center;
+    -fx-padding: 0.125em 0.375em;
+}
+
+.bill-chip.current .chip-number {
+    -fx-background-color: -mb-green;
+}
+
+.billing-body {
+    -fx-fill-height: true;
+}
+
+.scan-field {
+    -fx-padding: 0 0.75em 0 2.75em;
+    -fx-font-size: 1.125em;
+    -fx-min-height: 2.75em;
+}
+
+.qty-field {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-alignment: center;
+    -fx-pref-width: 4em;
+}
+
+.icon-button {
+    -fx-min-width: 2.75em;
+    -fx-padding: 0;
+}
+
+.bill-sheet {
+    -fx-spacing: 0.625em;
+}
+
+.customer-sheet {
+    -fx-pref-width: 22em;
+    -fx-min-width: 22em;
+    -fx-max-width: 22em;
+    -fx-spacing: 0.625em;
+}
+
+.field-label {
+    -fx-font-size: 0.8125em;
+}
+
+.returning {
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-size: 0.875em;
+}
+
+.returning .icon {
+    -fx-icon-color: -mb-green;
+}
+
+.totals .muted {
+    -fx-font-size: 0.9375em;
+}
+
+.keys-strip .label {
+    -fx-font-size: 0.8125em;
+}
+
+.keys-strip .key {
+    -fx-font-size: 0.6875em;
+}
+
+.button .key {
+    -fx-font-size: 0.6875em;
+}
+
+.primary .key {
+    -fx-background-color: rgba(255, 255, 255, 0.55), -mb-green-dark;
+    -fx-text-fill: white;
+}
+
+.primary .button-text {
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+
+.danger .button-text {
+    -fx-text-fill: -mb-red;
+}
+
+.bill-lines .table-row-cell {
+    -fx-cell-size: 3.5em;
+}
+
+.bill-lines .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.375em;
+}
+
+.bill-lines .money {
+    -fx-alignment: center-right;
+    -fx-font-size: 0.9375em;
+}
+
+.bill-lines .column-header .label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-muted;
+}
+
+.bill-lines .stepper .button, .bill-lines .line-discount, .bill-lines .line-remove {
+    -fx-min-height: 2.5em;
+    -fx-pref-height: 2.5em;
+}
+
+.bill-lines .stepper .button {
+    -fx-min-width: 2.5em;
+    -fx-pref-width: 2.5em;
+}
+
+.bill-lines .line-qty {
+    -fx-min-height: 2.5em;
+    -fx-pref-width: 3.5em;
+    -fx-min-width: 3em;
+    -fx-padding: 0 0.25em;
+}
+
+.line-discount {
+    -fx-background-radius: 999;
+    -fx-padding: 0 0.75em;
+}
+
+.line-discount.discounted {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-text-fill: -mb-green-dark;
+}
+
+.line-remove {
+    -fx-min-width: 2.5em;
+    -fx-padding: 0;
+}
+
+.suggestions-popup {
+    -fx-background-color: #A9B8B2, -mb-sheet;
+}
+
+.suggestions-popup .list-view {
+    -fx-background-color: transparent;
+}
+
+.suggestions-popup .list-cell {
+    -fx-padding: 0.5em 0.75em;
+    -fx-background-color: transparent;
+    -fx-cursor: hand;
+}
+
+.suggestions-popup .list-cell:filled:hover, .suggestions-popup .list-cell:filled:selected {
+    -fx-background-color: -mb-green-tint;
+    -fx-background-radius: 0.5em;
+}
+
+.discount-picker {
+    -fx-background-color: #A9B8B2, -mb-sheet;
+}
+
+.discount-choice {
+    -fx-min-width: 3.5em;
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+}
+
+.bill-chip .money {
+    -fx-alignment: center-left;
+}

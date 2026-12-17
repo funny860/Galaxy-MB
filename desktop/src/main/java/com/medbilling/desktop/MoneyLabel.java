@@ -17,6 +17,9 @@ public final class MoneyLabel extends HBox {
         sign.getStyleClass().add("sign");
         rupee.getStyleClass().add("rupee");
         digits.getStyleClass().add("digits");
+        for (Label part : new Label[] {sign, rupee, digits}) {
+            part.setMinWidth(USE_PREF_SIZE);
+        }
         getChildren().addAll(sign, rupee, digits);
         setAmount(Money.ZERO);
     }
