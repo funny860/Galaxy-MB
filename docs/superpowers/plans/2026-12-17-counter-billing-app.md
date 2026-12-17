@@ -1,0 +1,1372 @@
+# Counter Billing App Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** An offline Windows desktop app that bills an Indian medical store's customers by phone number, scan or a few typed letters, with batch, expiry, MRP, per-item discount and GST filled in, and keeps the Schedule H1/X register.
+
+**Architecture:** Maven multi-module project. `core` holds every rule, the SQLite storage and printing with no UI dependency, so it is fully unit-tested and reusable by the later sync service. `desktop` is a thin JavaFX layer over `core`, tested with TestFX under a virtual display.
+
+**Tech Stack:** Java 21, Maven, SQLite (sqlite-jdbc), Apache Commons CSV, ZXing, JavaFX 21, JUnit 6, AssertJ, TestFX.
+
+**Spec:** `docs/superpowers/specs/2026-12-17-medical-store-billing-design.md`
+
+## Global Constraints
+
+- Java 21 (`maven.compiler.release` 21). groupId `com.medbilling`, version `0.1.0-SNAPSHOT`, modules `core` and `desktop`. Root package `com.medbilling`.
+- Versions: sqlite-jdbc 3.55.0.0, commons-csv 1.14.1, zxing core and javase 3.5.4, javafx-controls 21.0.13, junit-jupiter 6.1.3, assertj-core 3.27.7, testfx-junit5 4.0.18, maven-surefire-plugin 3.7.0, maven-compiler-plugin 3.16.0, maven-shade-plugin 3.6.2.
+- `core` never depends on JavaFX. Nothing in either module makes a network call.
+- Money is `Money` (whole paise in a `long`). Percentages are `int` basis points (500 = 5%). No `float`/`double` for either. Rounding is half up.
+- Every "now" comes from an injected `java.time.Clock`. Tests use `TestData.CLOCK` = 2026-12-17 14:00 Asia/Kolkata (`Instant` `2026-12-17T08:30:00Z`).
+- IDs are random UUIDs stored as text. Dates are stored as ISO text (`2026-12-17T14:00:00`), expiry months as `2027-08`.
+- User-visible messages are exactly the strings in this plan's tests.
+- A printing failure never undoes or blocks a saved bill.
+- Commands: core tests `mvn -q -pl core test -Dtest=<Class>`; desktop tests `xvfb-run -a mvn -q -pl desktop -am verify -Dtest=<Class> -Dsurefire.failIfNoSpecifiedTests=false` (`verify` so core's test-jar is built first).
+
+## Review Focus
+
+1. **A GS1 code scanned without its separator character, batch before expiry** (`01…10DL117270831`): the batch swallows the expiry. Expected: the item is still found and billed from its earliest-expiring batch, never "unknown" and never a made-up batch. Test: Task 6 `gs1WithoutSeparatorFallsBackToProduct`.
+2. **The same item scanned again and again past one batch's stock**: the next batch is used and the bill never holds more than is in stock. Test: Task 9 `repeatedAddsFillEarliestBatchThenSpill`.
+3. **Stock changed between building the bill and saving it**: the whole bill is refused and no bill number is used up. Test: Task 10 `stockTakenAwayBeforeSavingRejectsWholeBill`.
+4. **A real distributor CSV**: a byte-order mark, shop details above the header row, a totals row at the bottom and `10+2` (qty + free) in one cell. Expected: the items import, nothing else does. Test: Task 7 `messyDistributorFileParses`.
+5. **Bills either side of 1 April**: numbering restarts at `000001` in the new financial year. Test: Task 10 `numberingRestartsInNewFinancialYear`.
+
+---
+
+## File Structure
+
+```
+pom.xml                                   parent: modules, versions, plugin config
+core/pom.xml                              core deps; also builds a test-jar
+core/src/main/resources/db/V1__init.sql   schema
+core/src/main/java/com/medbilling/core/
+  db/        Database, SqlWork, DataAccessException, Sequences, Backups
+  money/     Money, Percent
+  catalog/   Schedule, Product, Names, ProductRepository, BarcodeRepository
+  customer/  Phone, CustomerRepository
+  stock/     Quantity, Expiry, Batch, BatchRepository, StockException, Allocation, BatchPicker
+  search/    Fuzzy, ProductSearch
+  scan/      Gs1Data, Gs1Parser, ScanResult, ScanResolver
+  stockin/   PackInfo, PackParser, InvoiceRow, RowError, ParsedInvoice, InvoiceCsvParser,
+             PreviewLine, StockInPreview, StockInService
+  billing/   Prescription, BillLine, LineAmounts, GstSlab, BillTotals, BillCalculator,
+             BillDraft, Bill, BillNumbers, BillService
+  register/  RegisterEntry, ScheduleRegister
+  settings/  ShopProfile, SettingsRepository
+  print/     ReceiptFormatter, EscPos, PrinterOutput, PrintFailedException,
+             StickerJob, StickerRenderer, StickerPrinter, PrintGateway, DevicePrintGateway
+core/src/test/java/com/medbilling/core/   one test class per production class above, plus TestData
+desktop/pom.xml
+desktop/src/main/java/com/medbilling/desktop/
+  Main, MedBillingApp, AppPaths, Services, MainView,
+  BillingPane, LinkCodeDialog, PrescriptionDialog, StockInPane, BillsPane, SettingsPane
+desktop/src/test/java/com/medbilling/desktop/  FakePrintGateway, one TestFX test per pane, AppPathsTest
+.github/workflows/build.yml
+```
+
+---
+
+### Task 1: Project skeleton and local database
+
+**Files:**
+- Create: `pom.xml`, `core/pom.xml`, `core/src/main/resources/db/V1__init.sql`
+- Create: `core/src/main/java/com/medbilling/core/db/{Database,SqlWork,DataAccessException,Sequences}.java`
+- Create: `core/src/test/java/com/medbilling/core/TestData.java`, `core/src/test/java/com/medbilling/core/db/DatabaseTest.java`
+- Modify: `.gitignore` (add `target/`)
+
+**Interfaces:**
+- Produces:
+  - `@FunctionalInterface interface SqlWork<T> { T run(Connection c) throws SQLException; }`
+  - `class DataAccessException extends RuntimeException` (`DataAccessException(String message, Throwable cause)`)
+  - `final class Database implements AutoCloseable`: `static Database open(Path file)`, `static Database inMemory()`, `<T> T inTransaction(SqlWork<T> work)`, `<T> T query(SqlWork<T> work)`, `int schemaVersion()`, `void close()`
+  - `final class Sequences`: `static long next(Connection c, String name)` (first call returns 1)
+  - `TestData.CLOCK` (`Clock`), `TestData.TODAY` (`LocalDate` 2026-12-17)
+
+- [ ] **Step 1: Write the build files.** Parent `pom.xml` (packaging `pom`, module `core` only for now; `desktop` is added in Task 15) with the Global Constraints versions in `<properties>`, `dependencyManagement` for every library, and `pluginManagement` for compiler (release 21) and surefire. `core/pom.xml`: sqlite-jdbc, commons-csv, zxing core + javase; junit-jupiter and assertj-core in test scope; `maven-jar-plugin` with goal `test-jar`. Add `target/` to `.gitignore`.
+
+- [ ] **Step 2: Write the schema** `core/src/main/resources/db/V1__init.sql`:
+
+```sql
+CREATE TABLE products (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL,
+  generic_name TEXT NOT NULL DEFAULT '', manufacturer TEXT NOT NULL DEFAULT '',
+  hsn TEXT NOT NULL DEFAULT '', gst_bp INTEGER NOT NULL,
+  pack_size INTEGER NOT NULL CHECK (pack_size > 0), unit TEXT NOT NULL,
+  schedule TEXT NOT NULL, default_discount_bp INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL, UNIQUE (name_key, pack_size));
+CREATE TABLE barcodes (code TEXT PRIMARY KEY, product_id TEXT NOT NULL REFERENCES products(id));
+CREATE TABLE batches (
+  id TEXT PRIMARY KEY, short_code TEXT NOT NULL UNIQUE,
+  product_id TEXT NOT NULL REFERENCES products(id), batch_no TEXT NOT NULL,
+  expiry TEXT NOT NULL, mrp_paise INTEGER NOT NULL, purchase_rate_paise INTEGER NOT NULL,
+  units_in_stock INTEGER NOT NULL CHECK (units_in_stock >= 0), updated_at TEXT NOT NULL,
+  UNIQUE (product_id, batch_no));
+CREATE TABLE customers (phone TEXT PRIMARY KEY, name TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE purchases (
+  id TEXT PRIMARY KEY, distributor TEXT NOT NULL, distributor_key TEXT NOT NULL,
+  invoice_no TEXT NOT NULL, invoice_date TEXT NOT NULL, imported_at TEXT NOT NULL,
+  UNIQUE (distributor_key, invoice_no));
+CREATE TABLE purchase_lines (
+  purchase_id TEXT NOT NULL REFERENCES purchases(id), row_no INTEGER NOT NULL,
+  batch_id TEXT NOT NULL REFERENCES batches(id), packs INTEGER NOT NULL,
+  free_packs INTEGER NOT NULL, rate_paise INTEGER NOT NULL, PRIMARY KEY (purchase_id, row_no));
+CREATE TABLE bills (
+  id TEXT PRIMARY KEY, bill_no TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '', customer_name TEXT NOT NULL DEFAULT '',
+  patient_name TEXT NOT NULL DEFAULT '', patient_address TEXT NOT NULL DEFAULT '',
+  doctor_name TEXT NOT NULL DEFAULT '', doctor_address TEXT NOT NULL DEFAULT '',
+  payable_paise INTEGER NOT NULL, cancelled INTEGER NOT NULL DEFAULT 0, cancelled_at TEXT);
+CREATE INDEX bills_created_at ON bills (created_at);
+CREATE TABLE bill_lines (
+  bill_id TEXT NOT NULL REFERENCES bills(id), line_no INTEGER NOT NULL,
+  product_id TEXT NOT NULL REFERENCES products(id), batch_id TEXT NOT NULL REFERENCES batches(id),
+  product_name TEXT NOT NULL, hsn TEXT NOT NULL, batch_no TEXT NOT NULL, expiry TEXT NOT NULL,
+  units INTEGER NOT NULL, pack_size INTEGER NOT NULL, unit TEXT NOT NULL,
+  mrp_paise INTEGER NOT NULL, gst_bp INTEGER NOT NULL, discount_bp INTEGER NOT NULL,
+  schedule TEXT NOT NULL, PRIMARY KEY (bill_id, line_no));
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE sequences (name TEXT PRIMARY KEY, next_value INTEGER NOT NULL);
+```
+
+- [ ] **Step 3: Write the failing tests** `DatabaseTest` (use `@TempDir`; helpers `tableNames(db)` from `sqlite_master` and `count(db, table)`):
+
+```java
+@Test void freshFileGetsSchemaAndAllTables() {
+  try (Database db = Database.open(dir.resolve("m.db"))) {
+    assertThat(db.schemaVersion()).isEqualTo(1);
+    assertThat(tableNames(db)).contains("products", "barcodes", "batches", "customers", "purchases",
+        "purchase_lines", "bills", "bill_lines", "settings", "sequences");
+  }
+}
+@Test void reopeningKeepsDataAndDoesNotRerunMigrations() {
+  try (Database db = Database.open(dir.resolve("m.db"))) {
+    db.inTransaction(c -> c.createStatement().executeUpdate("INSERT INTO settings VALUES ('k','v')"));
+  }
+  try (Database db = Database.open(dir.resolve("m.db"))) {
+    assertThat(db.schemaVersion()).isEqualTo(1);
+    assertThat(count(db, "settings")).isEqualTo(1);
+  }
+}
+@Test void foreignKeysAreEnforced() {
+  try (Database db = Database.inMemory()) {
+    assertThatThrownBy(() -> db.inTransaction(c -> c.createStatement()
+        .executeUpdate("INSERT INTO barcodes VALUES ('123','no-such-product')")))
+      .isInstanceOf(DataAccessException.class);
+  }
+}
+@Test void failedTransactionRollsBackIncludingNestedWork() {
+  try (Database db = Database.inMemory()) {
+    assertThatThrownBy(() -> db.inTransaction(c -> {
+      c.createStatement().executeUpdate("INSERT INTO settings VALUES ('a','1')");
+      db.inTransaction(c2 -> c2.createStatement().executeUpdate("INSERT INTO settings VALUES ('b','2')"));
+      throw new IllegalStateException("boom");
+    })).hasMessage("boom");
+    assertThat(count(db, "settings")).isZero();
+  }
+}
+@Test void sequencesStartAtOneAndAreIndependent() {
+  try (Database db = Database.inMemory()) {
+    assertThat(db.inTransaction(c -> Sequences.next(c, "x"))).isEqualTo(1L);
+    assertThat(db.inTransaction(c -> Sequences.next(c, "x"))).isEqualTo(2L);
+    assertThat(db.inTransaction(c -> Sequences.next(c, "y"))).isEqualTo(1L);
+  }
+}
+```
+
+- [ ] **Step 4: Run** `mvn -q -pl core test -Dtest=DatabaseTest`. Expected: compilation failure (classes missing).
+
+- [ ] **Step 5: Implement.** `Database` holds one `Connection`. `open` creates parent folders, connects to `jdbc:sqlite:<path>`, runs `PRAGMA foreign_keys=ON`, `PRAGMA journal_mode=WAL`, `PRAGMA busy_timeout=5000`, then migrates. `inMemory` uses `jdbc:sqlite::memory:` with foreign keys on, then migrates. Migrations: a fixed list `List.of("db/V1__init.sql")`; apply each whose index (1-based) is above `PRAGMA user_version`, splitting the script on `;` at line end, inside a transaction, then set `user_version`. `inTransaction` is re-entrant (a nested call runs inside the outer one); on any exception it rolls back and rethrows, wrapping `SQLException` in `DataAccessException`. `query` runs without opening a transaction and wraps `SQLException`. `Sequences.next` inserts `(name, 1)` if missing, reads `next_value`, increments it, returns the value read.
+
+- [ ] **Step 6: Run** the same command. Expected: 5 tests PASS.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add pom.xml core .gitignore
+git commit -m "Set up Maven build and local SQLite database with schema"
+```
+
+---
+
+### Task 2: Money, percentages, quantities and expiry dates
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/money/{Money,Percent}.java`, `core/src/main/java/com/medbilling/core/stock/{Quantity,Expiry}.java`
+- Test: `core/src/test/java/com/medbilling/core/money/{MoneyTest,PercentTest}.java`, `core/src/test/java/com/medbilling/core/stock/{QuantityTest,ExpiryTest}.java`
+
+**Interfaces:**
+- Produces:
+  - `record Money(long paise) implements Comparable<Money>`: `static final Money ZERO`, `static Money ofPaise(long)`, `static Money parseRupees(String)`, `Money plus(Money)`, `Money minus(Money)`, `Money negate()`, `boolean isZero()`, `String toPlainString()`, `String toIndianString()`, `static long divideHalfUp(long numerator, long denominator)` (numerator ≥ 0, denominator > 0)
+  - `final class Percent`: `static int parse(String)` → basis points; `static String format(int basisPoints)`
+  - `final class Quantity`: `static int parseUnits(String input, int packSize)`, `static String display(int units, int packSize, String unit)`
+  - `final class Expiry`: `static YearMonth parse(String)`, `static String format(YearMonth)`, `static boolean isExpired(YearMonth expiry, LocalDate today)`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// MoneyTest
+assertThat(Money.parseRupees("1,234.50")).isEqualTo(Money.ofPaise(123450));
+assertThat(Money.parseRupees("60.4")).isEqualTo(Money.ofPaise(6040));
+assertThat(Money.parseRupees("₹ 60")).isEqualTo(Money.ofPaise(6000));
+assertThat(Money.parseRupees("Rs. 7")).isEqualTo(Money.ofPaise(700));
+assertThatThrownBy(() -> Money.parseRupees("abc")).hasMessage("amount 'abc' not understood");
+assertThatThrownBy(() -> Money.parseRupees("12.345")).hasMessage("amount '12.345' not understood");
+assertThat(Money.ofPaise(12345650).toIndianString()).isEqualTo("1,23,456.50");
+assertThat(Money.ofPaise(99900).toIndianString()).isEqualTo("999.00");
+assertThat(Money.ofPaise(-35).toIndianString()).isEqualTo("-0.35");
+assertThat(Money.ofPaise(6040).toPlainString()).isEqualTo("60.40");
+assertThat(Money.ofPaise(-46).toPlainString()).isEqualTo("-0.46");
+assertThat(Money.divideHalfUp(5, 2)).isEqualTo(3);
+assertThat(Money.divideHalfUp(4, 3)).isEqualTo(1);
+assertThat(Money.divideHalfUp(54_360_000, 10_500)).isEqualTo(5177);
+// PercentTest
+assertThat(Percent.parse("10")).isEqualTo(1000);
+assertThat(Percent.parse("12.5%")).isEqualTo(1250);
+assertThat(Percent.parse(" 0 ")).isEqualTo(0);
+assertThatThrownBy(() -> Percent.parse("101")).hasMessage("Discount must be between 0% and 100%");
+assertThatThrownBy(() -> Percent.parse("ten")).hasMessage("Type a discount like 10 or 12.5");
+assertThat(Percent.format(500)).isEqualTo("5");
+assertThat(Percent.format(1250)).isEqualTo("12.5");
+assertThat(Percent.format(1800)).isEqualTo("18");
+// QuantityTest
+assertThat(Quantity.parseUnits("2", 10)).isEqualTo(20);
+assertThat(Quantity.parseUnits("15t", 10)).isEqualTo(15);
+assertThat(Quantity.parseUnits(" 15 T ", 10)).isEqualTo(15);
+assertThat(Quantity.parseUnits("1", 1)).isEqualTo(1);
+assertThatThrownBy(() -> Quantity.parseUnits("0", 10)).hasMessage("Quantity must be more than 0");
+assertThatThrownBy(() -> Quantity.parseUnits("abc", 10)).hasMessage("Type packs (2) or loose units (15t)");
+assertThat(Quantity.display(20, 10, "TAB")).isEqualTo("2x10");
+assertThat(Quantity.display(15, 10, "TAB")).isEqualTo("15 TAB");
+assertThat(Quantity.display(1, 1, "PCS")).isEqualTo("1 PCS");
+// ExpiryTest
+for (String s : List.of("08/27", "8/27", "08-2027", "AUG-27", "Aug 2027", "2027-08", "31/08/2027"))
+  assertThat(Expiry.parse(s)).as(s).isEqualTo(YearMonth.of(2027, 8));
+assertThatThrownBy(() -> Expiry.parse("13/27")).hasMessage("expiry '13/27' not understood");
+assertThat(Expiry.format(YearMonth.of(2027, 8))).isEqualTo("08/27");
+assertThat(Expiry.isExpired(YearMonth.of(2026, 11), LocalDate.of(2026, 12, 17))).isTrue();
+assertThat(Expiry.isExpired(YearMonth.of(2026, 12), LocalDate.of(2026, 12, 17))).isFalse();
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='MoneyTest,PercentTest,QuantityTest,ExpiryTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** `parseRupees` drops `₹`, `Rs.`, `Rs`, commas and spaces, then accepts at most two decimals. `Percent.parse` drops `%` and spaces, accepts up to two decimals; numbers that don't parse give the "Type a discount…" message, and values outside 0–100 give the range message. `Quantity.parseUnits` accepts `^\d{1,4}\s*t?$` case-insensitively: a bare number is packs × pack size, a `t` suffix is loose units. `Quantity.display` writes `packs x packSize` when pack size > 1 and the units divide evenly, else `units unit`. `Expiry.parse` accepts `MM/YY`, `M/YY`, `MM-YYYY`, `MMM-YY`, `MMM YYYY`, `YYYY-MM`, `DD/MM/YYYY` and `DD-MM-YYYY`; two-digit years are 20YY; anything else, or month outside 1–12, throws `IllegalArgumentException("expiry '<input>' not understood")`. `isExpired` is `expiry < YearMonth.from(today)`.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add money, percent, quantity and expiry value rules"
+```
+
+---
+
+### Task 3: Items, barcodes and customers
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/catalog/{Schedule,Product,Names,ProductRepository,BarcodeRepository}.java`, `core/src/main/java/com/medbilling/core/customer/{Phone,CustomerRepository}.java`
+- Modify: `core/src/test/java/com/medbilling/core/TestData.java`
+- Test: `core/src/test/java/com/medbilling/core/catalog/{ScheduleTest,ProductRepositoryTest,BarcodeRepositoryTest}.java`, `core/src/test/java/com/medbilling/core/customer/CustomerRepositoryTest.java`
+
+**Interfaces:**
+- Consumes: `Database` (Task 1)
+- Produces:
+  - `enum Schedule { NONE, H, H1, X }`: `boolean needsPrescription()` (H, H1, X), `boolean needsRegister()` (H1, X), `boolean needsPatientAddress()` (X)
+  - `record Product(UUID id, String name, String genericName, String manufacturer, String hsn, int gstBasisPoints, int packSize, String unit, Schedule schedule, int defaultDiscountBasisPoints)` with `withGenericName(String)`, `withSchedule(Schedule)`, `withDefaultDiscount(int)`
+  - `final class Names`: `static String normalize(String)` (lower case, every non-letter/digit becomes a space, spaces collapsed, trimmed)
+  - `ProductRepository(Database, Clock)`: `void save(Product)` (insert or update by id; sets `name_key` and `updated_at`), `Optional<Product> findById(UUID)`, `Optional<Product> findByNameAndPack(String name, int packSize)` (matches on `Names.normalize`), `List<Product> findAll()`
+  - `BarcodeRepository(Database)`: `void link(String code, UUID productId)` (replaces an existing link), `Optional<UUID> findProductId(String code)`, `boolean hasCode(UUID productId)`
+  - `final class Phone`: `static String normalize(String)` → 10 digits, or `""` for blank input
+  - `CustomerRepository(Database, Clock)`: `Optional<String> nameFor(String phone)`, `void remember(String phone, String name)`
+  - `TestData` products with fixed ids `00000000-0000-0000-0000-00000000000N`:
+    `DOLO` ("DOLO 650 TAB", "Paracetamol", "Micro Labs", "30049099", 500, 10, "TAB", NONE, **1000**),
+    `CEFIX` ("CEFIX 200 TAB", "Cefixime", "Acme Pharma", "30042019", 500, 10, "TAB", H1, 0),
+    `COFREX` ("COFREX SYRUP 100ML", "Dextromethorphan", "Acme Pharma", "30049099", 1800, 1, "PCS", NONE, 0),
+    `METHYLPHEN` ("METHYLPHEN 10 TAB", "Methylphenidate", "Acme Pharma", "30049099", 500, 10, "TAB", X, 0);
+    and `static Product product(String name, String generic)` (random id, "Acme Pharma", "30049099", 500, 10, "TAB", NONE, 0)
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// ScheduleTest
+assertThat(Schedule.H.needsPrescription()).isTrue();
+assertThat(Schedule.H.needsRegister()).isFalse();
+assertThat(Schedule.H1.needsRegister()).isTrue();
+assertThat(Schedule.H1.needsPatientAddress()).isFalse();
+assertThat(Schedule.X.needsPatientAddress()).isTrue();
+// ProductRepositoryTest (in-memory db)
+products.save(DOLO);
+assertThat(products.findById(DOLO.id())).contains(DOLO);
+assertThat(products.findByNameAndPack("Dolo-650  tab.", 10)).contains(DOLO);
+assertThat(products.findByNameAndPack("DOLO 650 TAB", 15)).isEmpty();
+products.save(DOLO.withGenericName("Paracetamol IP"));
+assertThat(products.findAll()).extracting(Product::genericName).containsExactly("Paracetamol IP");
+assertThat(Names.normalize("Dolo-650  Tab.")).isEqualTo("dolo 650 tab");
+// BarcodeRepositoryTest (DOLO and CEFIX saved)
+codes.link("8901234567890", DOLO.id());
+assertThat(codes.findProductId("8901234567890")).contains(DOLO.id());
+assertThat(codes.hasCode(DOLO.id())).isTrue();
+assertThat(codes.hasCode(CEFIX.id())).isFalse();
+codes.link("8901234567890", CEFIX.id());
+assertThat(codes.findProductId("8901234567890")).contains(CEFIX.id());
+// CustomerRepositoryTest
+assertThat(Phone.normalize("98480 12345")).isEqualTo("9848012345");
+assertThat(Phone.normalize("+91 98480-12345")).isEqualTo("9848012345");
+assertThat(Phone.normalize("09848012345")).isEqualTo("9848012345");
+assertThat(Phone.normalize("  ")).isEqualTo("");
+assertThatThrownBy(() -> Phone.normalize("12345")).hasMessage("Phone number must have 10 digits");
+customers.remember("9848012345", "Ravi");
+customers.remember("9848012345", "Ravi Kumar");
+assertThat(customers.nameFor("9848012345")).contains("Ravi Kumar");
+assertThat(customers.nameFor("9000000000")).isEmpty();
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='ScheduleTest,ProductRepositoryTest,BarcodeRepositoryTest,CustomerRepositoryTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement** the types above. `Phone.normalize` removes everything but digits, then drops a leading `91` from 12 digits or a leading `0` from 11 digits; the result must be exactly 10 digits. `CustomerRepository.remember` upserts with `updated_at` from the clock.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add items, barcode links and customers by phone"
+```
+
+---
+
+### Task 4: Batches and earliest-expiry picking
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/stock/{Batch,BatchRepository,StockException,Allocation,BatchPicker}.java`
+- Modify: `core/src/test/java/com/medbilling/core/TestData.java`
+- Test: `core/src/test/java/com/medbilling/core/stock/{BatchRepositoryTest,BatchPickerTest}.java`
+
+**Interfaces:**
+- Consumes: `Database`, `Sequences` (Task 1); `Money`, `Expiry` (Task 2); `Product` (Task 3)
+- Produces:
+  - `record Batch(UUID id, String shortCode, UUID productId, String batchNo, YearMonth expiry, Money mrp, Money purchaseRate, int unitsInStock)`
+  - `BatchRepository(Database, Clock)`: `Batch insert(UUID productId, String batchNo, YearMonth expiry, Money mrp, Money purchaseRate, int units)` (short code `"MB"` + 7-digit value of sequence `sticker`), `Optional<Batch> findById(UUID)`, `Optional<Batch> findByShortCode(String)`, `Optional<Batch> findByProductAndBatchNo(UUID productId, String batchNo)`, `List<Batch> findByProduct(UUID productId)` (ordered by expiry), `void addUnits(UUID batchId, int units)`, `boolean removeUnits(UUID batchId, int units)` (false and unchanged if not enough), `int sellableUnits(UUID productId, LocalDate today)` (units in non-expired batches)
+  - `class StockException extends RuntimeException` (`StockException(String message)`)
+  - `record Allocation(Batch batch, int units)`
+  - `final class BatchPicker`: `static List<Allocation> pick(List<Batch> batches, int units, Map<UUID, Integer> reserved, LocalDate today)`
+  - `TestData.batch(BatchRepository repo, Product p, String batchNo, String yyyyMm, long mrpPaise, int units)` → `Batch` (purchase rate `Money.ZERO`)
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// BatchRepositoryTest (DOLO saved)
+Batch a = batch(batches, DOLO, "A1", "2027-01", 3020, 10);
+Batch b = batch(batches, DOLO, "B1", "2027-06", 3020, 10);
+assertThat(a.shortCode()).isEqualTo("MB0000001");
+assertThat(batches.findByShortCode("MB0000002")).contains(b);
+assertThat(batches.removeUnits(a.id(), 11)).isFalse();
+assertThat(batches.findById(a.id()).orElseThrow().unitsInStock()).isEqualTo(10);
+assertThat(batches.removeUnits(a.id(), 4)).isTrue();
+batches.addUnits(a.id(), 5);
+assertThat(batches.findById(a.id()).orElseThrow().unitsInStock()).isEqualTo(11);
+assertThat(batches.findByProductAndBatchNo(DOLO.id(), "B1")).contains(b);
+// sellableUnitsSkipsExpired: batches 2026-11 x10, 2026-12 x5, 2027-01 x7
+assertThat(batches.sellableUnits(DOLO.id(), TODAY)).isEqualTo(12);
+
+// BatchPickerTest (records built directly; today 2026-12-17)
+// B1 2027-03 x5, B2 2026-12 x10, B3 2026-11 x50 (expired)
+assertThat(BatchPicker.pick(List.of(b1, b2, b3), 12, Map.of(), TODAY))
+    .containsExactly(new Allocation(b2, 10), new Allocation(b1, 2));
+assertThat(BatchPicker.pick(List.of(b1, b2, b3), 7, Map.of(b2.id(), 8), TODAY))
+    .containsExactly(new Allocation(b2, 2), new Allocation(b1, 5));
+assertThatThrownBy(() -> BatchPicker.pick(List.of(b1, b2, b3), 8, Map.of(b2.id(), 8), TODAY))
+    .isInstanceOf(StockException.class).hasMessage("Only 7 units in stock");
+assertThatThrownBy(() -> BatchPicker.pick(List.of(b3), 3, Map.of(), TODAY))
+    .hasMessage("Only expired stock (Exp 11/26)");
+assertThatThrownBy(() -> BatchPicker.pick(List.of(), 1, Map.of(), TODAY)).hasMessage("Out of stock");
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='BatchRepositoryTest,BatchPickerTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** `BatchPicker.pick`: skip expired batches; available = units in stock − reserved; take from earliest expiry first (ties: list order) until the request is met. If no non-expired batch has units: "Only expired stock (Exp MM/YY)" using the latest expired expiry when some expired batch still has units, else "Out of stock". If units fall short: "Only N units in stock". `removeUnits` is one `UPDATE … SET units_in_stock = units_in_stock - ? WHERE id = ? AND units_in_stock >= ?` and checks the row count.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add batches with sticker codes and earliest-expiry picking"
+```
+
+---
+
+### Task 5: Item search that forgives misspellings
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/search/{Fuzzy,ProductSearch}.java`
+- Test: `core/src/test/java/com/medbilling/core/search/{FuzzyTest,ProductSearchTest}.java`
+
+**Interfaces:**
+- Consumes: `Product`, `Names` (Task 3)
+- Produces:
+  - `final class Fuzzy`: `static int distance(String a, String b)` (optimal string alignment: insert, delete, substitute, swap adjacent)
+  - `final class ProductSearch`: `ProductSearch(Collection<Product>)`, `void upsert(Product)`, `List<Product> search(String query, int limit)`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// FuzzyTest
+assertThat(Fuzzy.distance("paracetmol", "paracetamol")).isEqualTo(1);
+assertThat(Fuzzy.distance("azitrhal", "azithral")).isEqualTo(1);
+assertThat(Fuzzy.distance("dolo", "dolo")).isZero();
+// ProductSearchTest
+var dolo = product("DOLO 650 TAB", "Paracetamol"); var dolonex = product("DOLONEX DT TAB", "Piroxicam");
+var calpol = product("CALPOL 500 TAB", "Paracetamol"); var azithral = product("AZITHRAL 500 TAB", "Azithromycin");
+var azee = product("AZEE 500 TAB", "Azithromycin");
+var search = new ProductSearch(List.of(dolo, dolonex, calpol, azithral, azee));
+assertThat(search.search("dolo", 20)).containsExactly(dolo, dolonex);
+assertThat(search.search("paracetmol", 20)).containsExactly(calpol, dolo);
+assertThat(search.search("azi 500", 20)).containsExactly(azithral, azee);
+assertThat(search.search("xyz", 20)).isEmpty();
+assertThat(search.search("  ", 20)).isEmpty();
+var renamed = new Product(dolo.id(), "DOLO 500 TAB", "Paracetamol", "", "", 500, 10, "TAB", Schedule.NONE, 0);
+search.upsert(renamed);
+assertThat(search.search("dolo 500", 20)).containsExactly(renamed);
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='FuzzyTest,ProductSearchTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** Split the normalized query into words. Every query word must match some word of the name or generic name, else the product is excluded. A word scores 3 when it is a prefix of a name word, 2 when a prefix of a generic word, 1 for a fuzzy match (query word of 4+ letters, distance to the whole word or to its same-length prefix ≤ 1, or ≤ 2 for 7+ letters); a word takes its best score. Add 5 when the first query word is a prefix of the first name word. Sort by score high to low, then name A–Z; cut to `limit`. `upsert` replaces by id.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add item search with prefix and misspelling matching"
+```
+
+---
+
+### Task 6: Understanding scans
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/scan/{Gs1Data,Gs1Parser,ScanResult,ScanResolver}.java`
+- Test: `core/src/test/java/com/medbilling/core/scan/{Gs1ParserTest,ScanResolverTest}.java`
+
+**Interfaces:**
+- Consumes: `BarcodeRepository` (Task 3), `BatchRepository` (Task 4)
+- Produces:
+  - `record Gs1Data(String gtin, String batchNo, YearMonth expiry)` (`batchNo`, `expiry` may be null)
+  - `final class Gs1Parser`: `static Optional<Gs1Data> parse(String raw)`
+  - `sealed interface ScanResult` with `record BatchHit(UUID batchId)`, `record ProductHit(UUID productId)`, `record Unknown(String code)`
+  - `ScanResolver(BarcodeRepository, BatchRepository)`: `ScanResult resolve(String raw)`, `static boolean looksLikeCode(String text)`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// Gs1ParserTest
+String gtin = "08901234567890";
+assertThat(Gs1Parser.parse("01" + gtin + "17270831" + "10DL1"))
+    .contains(new Gs1Data(gtin, "DL1", YearMonth.of(2027, 8)));
+assertThat(Gs1Parser.parse("01" + gtin + "10DL1\u001D17270800"))
+    .contains(new Gs1Data(gtin, "DL1", YearMonth.of(2027, 8)));
+assertThat(Gs1Parser.parse("(01)" + gtin + "(17)270831(10)DL1"))
+    .contains(new Gs1Data(gtin, "DL1", YearMonth.of(2027, 8)));
+assertThat(Gs1Parser.parse("01" + gtin + "11250101" + "17270831"))
+    .contains(new Gs1Data(gtin, null, YearMonth.of(2027, 8)));
+assertThat(Gs1Parser.parse("8901234567890")).isEmpty();
+assertThat(Gs1Parser.parse("01ABC")).isEmpty();
+
+// ScanResolverTest: DOLO saved, batch DL1 (sticker MB0000001), EAN "8901234567890" linked to DOLO
+assertThat(resolver.resolve("MB0000001")).isEqualTo(new ScanResult.BatchHit(dl1.id()));
+assertThat(resolver.resolve(" 8901234567890 \n")).isEqualTo(new ScanResult.ProductHit(DOLO.id()));
+assertThat(resolver.resolve("0108901234567890" + "17270831" + "10DL1")).isEqualTo(new ScanResult.BatchHit(dl1.id()));
+assertThat(resolver.resolve("]d20108901234567890" + "17270831" + "10DL1")).isEqualTo(new ScanResult.BatchHit(dl1.id()));
+assertThat(resolver.resolve("0108901234567890" + "10ZZ9")).isEqualTo(new ScanResult.ProductHit(DOLO.id()));
+assertThat(resolver.resolve("0109999999999999" + "10X1")).isEqualTo(new ScanResult.Unknown("09999999999999"));
+assertThat(resolver.resolve("1234567890123")).isEqualTo(new ScanResult.Unknown("1234567890123"));
+// gs1WithoutSeparatorFallsBackToProduct (Review Focus 1)
+assertThat(resolver.resolve("0108901234567890" + "10DL1" + "17270831")).isEqualTo(new ScanResult.ProductHit(DOLO.id()));
+// looksLikeCode
+assertThat(ScanResolver.looksLikeCode("8901234567890")).isTrue();
+assertThat(ScanResolver.looksLikeCode("MB0000001")).isTrue();
+assertThat(ScanResolver.looksLikeCode("https://verify.example/q/123")).isTrue();
+assertThat(ScanResolver.looksLikeCode("dolo")).isFalse();
+assertThat(ScanResolver.looksLikeCode("dolo 650")).isFalse();
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='Gs1ParserTest,ScanResolverTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** `Gs1Parser`: if the text contains `(01)`, read `(AI)value` pairs. Otherwise it must start with `01` + 14 digits; walk application identifiers: `01` (14 chars), `11` (6), `17` (6, `YYMMDD`, day ignored, `00` allowed), `10` and `21` (variable, up to `\u001D` or end); stop at an unknown identifier. No GTIN → empty. `ScanResolver.resolve`: strip whitespace and a leading 3-character symbology prefix (`]` + 2 chars); `MB` + 7 digits → `BatchHit` if the short code exists, else `Unknown`. A GS1 code is looked up by GTIN, then by the GTIN without its leading `0`. If the product is found, return `BatchHit` when the batch number exists for that product, else `ProductHit`. If not found, return `Unknown(gtin)`. Other text is looked up as-is (and with a leading `0` when it is 13 digits), else `Unknown(text)`. `looksLikeCode`: no spaces, and one of: 8+ digits, `MB`+7 digits, contains `://`, 16+ characters, or a GS1 parse.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Resolve scans: shop stickers, linked barcodes and GS1 codes"
+```
+
+---
+
+### Task 7: Reading distributor invoice files
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/stockin/{PackInfo,PackParser,InvoiceRow,RowError,ParsedInvoice,InvoiceCsvParser}.java`
+- Test: `core/src/test/java/com/medbilling/core/stockin/{PackParserTest,InvoiceCsvParserTest}.java`
+
+**Interfaces:**
+- Consumes: `Money`, `Percent` (Task 2), `Expiry` (Task 2), `Names` (Task 3)
+- Produces:
+  - `record PackInfo(int packSize, String unit)`; `final class PackParser`: `static PackInfo parse(String pack, String itemName)`
+  - `record InvoiceRow(int rowNumber, String name, String manufacturer, int packSize, String unit, String batchNo, YearMonth expiry, int packs, int freePacks, Money mrp, Money rate, String hsn, int gstBasisPoints)`
+  - `record RowError(int rowNumber, String message)` with `String display()` → `"Row N: message"`, or just `message` when the row is 0
+  - `record ParsedInvoice(List<InvoiceRow> rows, List<RowError> errors)`
+  - `final class InvoiceCsvParser`: `static ParsedInvoice parse(Reader csv)`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// PackParserTest
+assertThat(PackParser.parse("1x10", "DOLO 650 TAB")).isEqualTo(new PackInfo(10, "TAB"));
+assertThat(PackParser.parse("10'S", "CEFIX 200")).isEqualTo(new PackInfo(10, "PCS"));
+assertThat(PackParser.parse("10 CAP", "NEWMOX")).isEqualTo(new PackInfo(10, "CAP"));
+assertThat(PackParser.parse("100ML", "COFREX SYRUP")).isEqualTo(new PackInfo(1, "PCS"));
+assertThat(PackParser.parse("15", "DOLO 650 TAB")).isEqualTo(new PackInfo(15, "TAB"));
+assertThat(PackParser.parse("", "DOLO 650 TAB")).isEqualTo(new PackInfo(1, "TAB"));
+assertThatThrownBy(() -> PackParser.parse("STRIP", "X")).hasMessage("pack 'STRIP' not understood");
+
+// InvoiceCsvParserTest — messyDistributorFileParses (Review Focus 4)
+String csv = """
+    \uFEFFABC Pharma Distributors,,,,,,,,,
+    Invoice No: INV-1,,,,,,,,,
+    ,,,,,,,,,
+    Item Name,Mfr,Pack,Batch No,Exp,Qty,MRP,PTR,HSN,GST %
+    DOLO 650 TAB,Micro Labs,1x10,DL1,08/27,10+2,30.20,21.50,30049099,5
+    COFREX SYRUP,Acme,100ML,SY1,AUG-27,5,115.00,80.00,30049099,18
+    CEFIX 200 TAB,Acme,10'S,CF1,03/2027,3,109.00,75.00,30042019,5
+    TOTAL,,,,,,,,,
+    """;
+ParsedInvoice p = InvoiceCsvParser.parse(new StringReader(csv));
+assertThat(p.errors()).isEmpty();
+assertThat(p.rows()).hasSize(3);
+assertThat(p.rows().get(0)).isEqualTo(new InvoiceRow(5, "DOLO 650 TAB", "Micro Labs", 10, "TAB", "DL1",
+    YearMonth.of(2027, 8), 10, 2, Money.ofPaise(3020), Money.ofPaise(2150), "30049099", 500));
+assertThat(p.rows().get(1).rowNumber()).isEqualTo(6);
+assertThat(p.rows().get(1).packSize()).isEqualTo(1);
+assertThat(p.rows().get(1).gstBasisPoints()).isEqualTo(1800);
+assertThat(p.rows().get(2).expiry()).isEqualTo(YearMonth.of(2027, 3));
+
+// badRowsAreReportedWithRowNumbers — CGST% + SGST% columns, no Pack column
+String bad = """
+    Item,Batch,Expiry,Qty,MRP,CGST%,SGST%
+    DOLO 650 TAB,DL1,13/27,10,30.20,2.5,2.5
+    DOLO 650 TAB,DL1,08/27,ten,30.20,2.5,2.5
+    DOLO 650 TAB,DL1,08/27,10,30.20,25,25
+    DOLO 650 TAB,,08/27,10,30.20,2.5,2.5
+    DOLO 650 TAB,DL2,08/27,10,30.20,2.5,2.5
+    """;
+ParsedInvoice b = InvoiceCsvParser.parse(new StringReader(bad));
+assertThat(b.errors()).extracting(RowError::display).containsExactly(
+    "Row 2: expiry '13/27' not understood",
+    "Row 3: quantity 'ten' not understood",
+    "Row 4: GST 50% must be between 0% and 40%",
+    "Row 5: batch number is missing");
+assertThat(b.rows()).extracting(InvoiceRow::batchNo).containsExactly("DL2");
+assertThat(b.rows().get(0).gstBasisPoints()).isEqualTo(500);
+
+// noHeaderRow
+assertThat(InvoiceCsvParser.parse(new StringReader("a,b,c\n1,2,3\n")).errors())
+    .extracting(RowError::display).containsExactly(
+    "Could not find the header row. Needed columns: Item name, Batch, Expiry, Qty, MRP, GST %");
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='PackParserTest,InvoiceCsvParserTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.**
+  - `PackParser`: blank → 1; `A x B` (x, X or *) → B; `N`, `N'S`, `N S`, `N TAB(S)`, `N CAP(S)`, `N NOS` → N; a number followed by ML, GM, G, KG, L or LTR (e.g. `100ML`, `30 GM`) → 1; otherwise `IllegalArgumentException("pack '<input>' not understood")`. Unit: `CAP` if a word of the pack or name is CAP/CAPS, `TAB` if TAB/TABS, else `PCS`.
+  - Header aliases, matched on `Names.normalize(cell)` with spaces removed. name: itemname, item, product, productname, description, itemdescription, particulars. manufacturer: mfr, mfg, mfgr, company, manufacturer. pack: pack, packing, packsize, pkg. batch: batch, batchno, batchnumber, bno. expiry: exp, expiry, expdate, expirydate. qty: qty, quantity, billedqty. free: free, freeqty, fqty, sch, scheme. mrp: mrp. rate: rate, ptr, purchaserate, prate. hsn: hsn, hsncode, hsnsac. gst: gst, gstpercent, gstrate, tax, taxpercent, igst, igstpercent. cgst: cgst, cgstpercent. sgst: sgst, sgstpercent.
+  - Header row: the first of the first 30 records with name, batch, expiry, qty, mrp and either gst or both cgst and sgst; else the single "Could not find the header row…" error at row 0. Strip a leading `\uFEFF` from any cell.
+  - Rows after the header: skip if the name is blank or both batch and expiry are blank. Row number = `CSVRecord.getRecordNumber()`. Qty `A+B` means packs A and free B. Numbers may have commas. GST % = gst column, else cgst + sgst; it must parse (`GST '<x>' not understood`) and be 0–40 (`GST <n>% must be between 0% and 40%`, n via `Percent.format`). Other messages: `quantity '<x>' not understood`, `MRP '<x>' not understood`, `rate '<x>' not understood`, `batch number is missing`, `quantity must be more than 0` (packs + free = 0), `MRP must be more than 0`, plus the pack and expiry messages above. Missing optional columns become `""`, 0 or `Money.ZERO`. Each row reports only its first error.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Parse distributor invoice CSV files with row-level errors"
+```
+
+---
+
+### Task 8: Stock-in preview and import
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/stockin/{PreviewLine,StockInPreview,StockInService}.java`
+- Test: `core/src/test/java/com/medbilling/core/stockin/StockInServiceTest.java`
+
+**Interfaces:**
+- Consumes: `Database`, `Sequences` (Task 1); `Names`, `ProductRepository`, `Product` (Task 3); `BatchRepository`, `Batch` (Task 4); `ProductSearch` (Task 5); `ParsedInvoice`, `InvoiceRow`, `RowError` (Task 7)
+- Produces:
+  - `record PreviewLine(InvoiceRow row, Product product, boolean newProduct, Batch existingBatch)` (`existingBatch` may be null)
+  - `final class StockInPreview`: `String distributor()`, `String invoiceNo()`, `LocalDate invoiceDate()`, `List<PreviewLine> lines()`, `List<RowError> errors()`, `boolean canImport()` (no errors and at least one line), `void replaceProduct(Product edited)`
+  - `StockInService(Database, ProductRepository, BatchRepository, ProductSearch, Clock)`: `StockInPreview preview(String distributor, String invoiceNo, LocalDate invoiceDate, ParsedInvoice parsed)`, `List<Batch> commit(StockInPreview preview)`
+
+- [ ] **Step 1: Write the failing tests** (in-memory db; `parsed` = the Task 7 messy CSV parsed; DOLO saved with batch DL1 2027-08, 3020 paise, 20 units; helper `row(n, name, pack, batch, "2027-05", packs, mrpPaise)`):
+
+```java
+@Test void previewMatchesKnownItemsAndBatches() {
+  var pv = service.preview("ABC Pharma", "INV-1", TODAY, parsed);
+  assertThat(pv.errors()).isEmpty();
+  assertThat(pv.lines()).extracting(l -> l.product().name(), PreviewLine::newProduct, l -> l.existingBatch() != null)
+      .containsExactly(tuple("DOLO 650 TAB", false, true), tuple("COFREX SYRUP", true, false), tuple("CEFIX 200 TAB", true, false));
+}
+@Test void commitAddsStockCreatesItemsAndMakesThemSearchable() {
+  var pv = service.preview("ABC Pharma", "INV-1", TODAY, parsed);
+  Product cefix = pv.lines().get(2).product();
+  pv.replaceProduct(cefix.withGenericName("Cefixime").withSchedule(Schedule.H1).withDefaultDiscount(500));
+  List<Batch> touched = service.commit(pv);
+  assertThat(touched).extracting(Batch::batchNo, Batch::unitsInStock)
+      .containsExactly(tuple("DL1", 140), tuple("SY1", 5), tuple("CF1", 30));
+  assertThat(products.findByNameAndPack("CEFIX 200 TAB", 10).orElseThrow())
+      .extracting(Product::schedule, Product::defaultDiscountBasisPoints).containsExactly(Schedule.H1, 500);
+  assertThat(search.search("cofrex", 5)).extracting(Product::name).containsExactly("COFREX SYRUP");
+}
+@Test void sameInvoiceCannotBeImportedTwice() {
+  service.commit(service.preview("ABC Pharma", "INV-1", TODAY, parsed));
+  assertThat(service.preview("abc pharma ", "inv-1", TODAY, parsed).errors()).extracting(RowError::display)
+      .containsExactly("Invoice INV-1 from ABC Pharma was already imported on 17-12-2026");
+}
+@Test void batchWithDifferentMrpIsAnError() {   // DL1 is in stock at MRP 30.20
+  var pv = service.preview("ABC Pharma", "INV-2", TODAY,
+      new ParsedInvoice(List.of(row(5, "DOLO 650 TAB", 10, "DL1", "2027-08", 1, 3200)), List.of()));
+  assertThat(pv.errors()).extracting(RowError::display).containsExactly(
+      "Row 5: batch DL1 is already in stock with MRP 30.20 and Exp 08/27; this invoice says MRP 32.00 and Exp 08/27");
+}
+@Test void sameNewItemOnTwoRowsBecomesOneItem() {
+  var pv = service.preview("ABC Pharma", "INV-3", TODAY, new ParsedInvoice(List.of(
+      row(2, "NEWMOX 500 CAP", 10, "NX1", "2027-05", 1, 9550), row(3, "NEWMOX 500 CAP", 10, "NX2", "2027-06", 1, 9550)), List.of()));
+  assertThat(pv.lines().get(0).product().id()).isEqualTo(pv.lines().get(1).product().id());
+  service.commit(pv);
+  assertThat(products.findAll()).extracting(Product::name).containsOnlyOnce("NEWMOX 500 CAP");
+}
+@Test void existingItemOnlyTakesADiscountChange() {
+  var pv = service.preview("ABC Pharma", "INV-4", TODAY, parsed);
+  assertThatThrownBy(() -> pv.replaceProduct(DOLO.withSchedule(Schedule.H)))
+      .hasMessage("Only the discount can be changed for an existing item");
+  pv.replaceProduct(DOLO.withDefaultDiscount(1500));
+  service.commit(pv);
+  assertThat(products.findById(DOLO.id()).orElseThrow().defaultDiscountBasisPoints()).isEqualTo(1500);
+}
+@Test void missingDetailsAndErrorsBlockImport() {
+  var pv = service.preview(" ", "", TODAY, new ParsedInvoice(List.of(), List.of()));
+  assertThat(pv.errors()).extracting(RowError::display)
+      .containsExactly("Enter the distributor name", "Enter the invoice number", "No items found in the file");
+  assertThat(pv.canImport()).isFalse();
+  assertThatThrownBy(() -> service.commit(pv)).hasMessage("Fix the errors before importing");
+}
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest=StockInServiceTest`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** Preview errors come first: distributor, invoice number, "already imported" (found by `Names.normalize(distributor)` and the upper-cased trimmed invoice number; the message uses the stored purchase's distributor name, invoice number and `imported_at` date as `dd-MM-yyyy`), then the parser's errors, then batch mismatches. Items match on name + pack size via `findByNameAndPack`; unmatched rows share one new `Product` per normalized name + pack within the preview (generic `""`, schedule `NONE`, discount 0, HSN/GST/unit/manufacturer from the row). `replaceProduct` updates every line holding that product id. For an existing item, only `defaultDiscountBasisPoints` may differ. `commit`, in one transaction: insert the purchase (distributor and normalized key, invoice no upper-cased, `imported_at` from the clock); save new and edited products; for each row find or insert the batch (mrp, rate, expiry from the row; insert with 0 units), add `(packs + free) × packSize` units and insert the purchase line. After the commit, `upsert` new products into the search. Return the touched batches as they now stand, de-duplicated, in row order.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add stock-in preview and all-or-nothing import"
+```
+
+---
+
+### Task 9: Bill drafts and bill maths
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/billing/{Prescription,BillLine,LineAmounts,GstSlab,BillTotals,BillCalculator,BillDraft}.java`
+- Test: `core/src/test/java/com/medbilling/core/billing/{BillCalculatorTest,BillDraftTest}.java`
+
+**Interfaces:**
+- Consumes: `Money`, `Percent` (Task 2); `Product`, `Schedule` (Task 3); `Phone` (Task 3); `Batch`, `BatchRepository`, `BatchPicker`, `StockException`, `Expiry` (Tasks 2, 4)
+- Produces:
+  - `record Prescription(String patientName, String patientAddress, String doctorName, String doctorAddress)`; `static final Prescription NONE` (all `""`)
+  - `record BillLine(UUID productId, UUID batchId, String productName, String hsn, String batchNo, YearMonth expiry, int units, int packSize, String unit, Money mrp, int gstBasisPoints, int discountBasisPoints, Schedule schedule)`; `static BillLine of(Product, Batch, int units)` (discount = product default); `withUnits(int)`, `withDiscount(int)`
+  - `record LineAmounts(Money gross, Money discount, Money net, Money taxable, Money cgst, Money sgst)`
+  - `record GstSlab(int gstBasisPoints, Money taxable, Money cgst, Money sgst)`
+  - `record BillTotals(List<LineAmounts> lines, Money gross, Money discount, Money net, Money roundOff, Money payable, List<GstSlab> gstSlabs)`
+  - `final class BillCalculator`: `static BillTotals calculate(List<BillLine> lines)`
+  - `final class BillDraft`: `BillDraft(BatchRepository, Clock)`; `void addProduct(Product, int units)`, `void addBatch(Product, Batch, int units)`, `void setUnits(int index, int units)`, `void setLineDiscount(int index, int basisPoints)`, `void setAllDiscounts(int basisPoints)`, `void removeLine(int index)`, `void setCustomer(String phone, String name)` (phone via `Phone.normalize`), `String customerPhone()`, `String customerName()`, `void setPrescription(Prescription)`, `Prescription prescription()`, `List<BillLine> lines()`, `BillTotals totals()`, `boolean needsRegisterDetails()`, `List<String> missingPrescriptionFields()`, `boolean isEmpty()`, `void clear()`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// BillCalculatorTest — helper line(name, mrpPaise, packSize, units, gstBp, discountBp)
+var dolo = line("DOLO 650 TAB", 3020, 10, 20, 500, 1000);
+var azi = line("AZITHRAL 500 TAB", 23700, 3, 1, 500, 1000);
+var syrup = line("COFREX SYRUP 100ML", 11500, 1, 1, 1800, 1000);
+BillTotals t = BillCalculator.calculate(List.of(dolo, azi, syrup));
+assertThat(t.lines()).containsExactly(
+    new LineAmounts(p(6040), p(604), p(5436), p(5177), p(129), p(130)),
+    new LineAmounts(p(7900), p(790), p(7110), p(6771), p(169), p(170)),
+    new LineAmounts(p(11500), p(1150), p(10350), p(8771), p(789), p(790)));
+assertThat(List.of(t.gross(), t.discount(), t.net(), t.roundOff(), t.payable()))
+    .containsExactly(p(25440), p(2544), p(22896), p(4), p(22900));
+assertThat(t.gstSlabs()).containsExactly(
+    new GstSlab(500, p(11948), p(298), p(300)), new GstSlab(1800, p(8771), p(789), p(790)));
+// rounding: 30.20 → 30.00, 125.50 → 126.00
+assertThat(BillCalculator.calculate(List.of(line("A", 3020, 10, 10, 500, 0))).roundOff()).isEqualTo(p(-20));
+assertThat(BillCalculator.calculate(List.of(line("B", 12550, 1, 1, 500, 0))).payable()).isEqualTo(p(12600));
+
+// BillDraftTest — DOLO saved (default discount 10%); E1 2027-01 x15, L1 2027-06 x100
+@Test void repeatedAddsFillEarliestBatchThenSpill() {   // Review Focus 2
+  draft.addProduct(DOLO, 10);
+  draft.addProduct(DOLO, 10);
+  assertThat(draft.lines()).extracting(BillLine::batchNo, BillLine::units, BillLine::discountBasisPoints)
+      .containsExactly(tuple("E1", 15, 1000), tuple("L1", 5, 1000));
+  assertThatThrownBy(() -> draft.addProduct(DOLO, 200)).hasMessage("Only 95 units in stock");
+}
+@Test void scanningASpecificBatchMergesIntoItsLine() {
+  draft.addProduct(DOLO, 20);
+  draft.addBatch(DOLO, late, 10);
+  assertThat(draft.lines()).extracting(BillLine::batchNo, BillLine::units).containsExactly(tuple("E1", 15), tuple("L1", 15));
+}
+@Test void cannotSetMoreThanTheBatchHolds() {
+  draft.addProduct(DOLO, 10);
+  assertThatThrownBy(() -> draft.setUnits(0, 20)).isInstanceOf(StockException.class).hasMessage("Only 15 units in stock");
+  assertThat(draft.lines().get(0).units()).isEqualTo(10);
+}
+@Test void expiredBatchIsRefused() {
+  Batch old = batch(batches, DOLO, "OLD", "2026-11", 3020, 10);
+  assertThatThrownBy(() -> draft.addBatch(DOLO, old, 10)).hasMessage("Batch OLD expired (Exp 11/26)");
+}
+@Test void discountsPerLineAndForAll() {
+  draft.addProduct(DOLO, 20);
+  draft.setLineDiscount(1, 0);
+  assertThat(draft.lines()).extracting(BillLine::discountBasisPoints).containsExactly(1000, 0);
+  draft.setAllDiscounts(500);
+  assertThat(draft.lines()).extracting(BillLine::discountBasisPoints).containsExactly(500, 500);
+  assertThatThrownBy(() -> draft.setAllDiscounts(10001)).hasMessage("Discount must be between 0% and 100%");
+}
+@Test void registerDrugsNeedPrescriptionDetails() {
+  products.save(CEFIX); batch(batches, CEFIX, "CF1", "2027-03", 10900, 50);
+  draft.addProduct(CEFIX, 10);
+  assertThat(draft.needsRegisterDetails()).isTrue();
+  assertThat(draft.missingPrescriptionFields()).containsExactly("patient name", "doctor name", "doctor address");
+  draft.setPrescription(new Prescription("Ravi Kumar", "", "Dr. Rao", "MG Road, Hyderabad"));
+  assertThat(draft.missingPrescriptionFields()).isEmpty();
+}
+@Test void scheduleXAlsoNeedsPatientAddress() {
+  products.save(METHYLPHEN); batch(batches, METHYLPHEN, "MP1", "2027-05", 5000, 30);
+  draft.addProduct(METHYLPHEN, 10);
+  assertThat(draft.missingPrescriptionFields())
+      .containsExactly("patient name", "patient address", "doctor name", "doctor address");
+}
+@Test void customerPhoneIsNormalizedAndClearResets() {
+  draft.setCustomer("+91 98480 12345", "Ravi");
+  assertThat(draft.customerPhone()).isEqualTo("9848012345");
+  draft.addProduct(DOLO, 10);
+  draft.clear();
+  assertThat(draft.isEmpty()).isTrue();
+  assertThat(draft.customerPhone()).isEmpty();
+}
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='BillCalculatorTest,BillDraftTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** Per line, all half-up: `gross = mrp × units ÷ packSize`; `discount = gross × discountBp ÷ 10000`; `net = gross − discount`; `taxable = net × 10000 ÷ (10000 + gstBp)`; `gst = net − taxable`; `cgst = gst ÷ 2` (floor), `sgst = gst − cgst`. Bill: sums of lines; `payable` = net rounded half up to whole rupees; `roundOff = payable − net`; GST slabs sum line values per rate, ordered by rate. `BillDraft.addProduct` reserves the units already on lines per batch, calls `BatchPicker.pick` on `batches.findByProduct`, and adds each allocation to the line holding that batch (merging) or as a new `BillLine.of`. `addBatch` checks expiry ("Batch B expired (Exp MM/YY)") and available units (stock − units on the bill) and merges the same way. `setUnits` checks against the batch's stock minus other lines of that batch. Discounts go through the same 0–10000 check and message as `Percent.parse`. `missingPrescriptionFields` lists, in order, patient name, patient address (only if some line's schedule needs it), doctor name and doctor address, for blank fields when `needsRegisterDetails()`.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add bill drafts with per-line discounts and GST maths"
+```
+
+---
+
+### Task 10: Saving, numbering and cancelling bills
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/billing/{Bill,BillNumbers,BillService}.java`
+- Test: `core/src/test/java/com/medbilling/core/billing/{BillNumbersTest,BillServiceTest}.java`
+
+**Interfaces:**
+- Consumes: `Database`, `Sequences` (Task 1); `CustomerRepository` (Task 3); `BatchRepository`, `StockException` (Task 4); `BillDraft`, `BillLine`, `BillCalculator`, `BillTotals`, `Prescription` (Task 9)
+- Produces:
+  - `record Bill(UUID id, String billNo, LocalDateTime createdAt, String customerPhone, String customerName, Prescription prescription, List<BillLine> lines, BillTotals totals, boolean cancelled)`
+  - `final class BillNumbers`: `static String financialYear(LocalDate)` → `"26-27"`, `static String format(String fy, long sequence)` → `"26-27/000001"`
+  - `BillService(Database, BatchRepository, CustomerRepository, Clock)`: `Bill finalizeBill(BillDraft)`, `void cancel(String billNo)`, `Optional<Bill> findByNumber(String)`, `List<Bill> billsOn(LocalDate)`
+
+- [ ] **Step 1: Write the failing tests** (DOLO saved; B1 2027-08 3020 paise x30; `draft()` = `new BillDraft(batches, CLOCK)`):
+
+```java
+// BillNumbersTest
+assertThat(BillNumbers.financialYear(LocalDate.of(2026, 12, 17))).isEqualTo("26-27");
+assertThat(BillNumbers.financialYear(LocalDate.of(2027, 3, 31))).isEqualTo("26-27");
+assertThat(BillNumbers.financialYear(LocalDate.of(2027, 4, 1))).isEqualTo("27-28");
+assertThat(BillNumbers.format("26-27", 1)).isEqualTo("26-27/000001");
+
+// BillServiceTest
+@Test void savesBillDecrementsStockRemembersCustomerAndNumbersFromOne() {
+  BillDraft d = draft(); d.setCustomer("9848012345", "Ravi Kumar"); d.addProduct(DOLO, 20);
+  Bill bill = bills.finalizeBill(d);
+  assertThat(bill.billNo()).isEqualTo("26-27/000001");
+  assertThat(bill.createdAt()).isEqualTo(LocalDateTime.of(2026, 12, 17, 14, 0));
+  assertThat(bill.totals().payable()).isEqualTo(Money.ofPaise(5400));
+  assertThat(batches.findById(b1.id()).orElseThrow().unitsInStock()).isEqualTo(10);
+  assertThat(customers.nameFor("9848012345")).contains("Ravi Kumar");
+  assertThat(bills.findByNumber("26-27/000001").orElseThrow().lines()).isEqualTo(bill.lines());
+  BillDraft d2 = draft(); d2.addProduct(DOLO, 10);
+  assertThat(bills.finalizeBill(d2).billNo()).isEqualTo("26-27/000002");
+}
+@Test void emptyBillIsRefused() {
+  assertThatThrownBy(() -> bills.finalizeBill(draft())).hasMessage("Bill is empty");
+}
+@Test void registerDrugWithoutDetailsIsRefused() {
+  products.save(CEFIX); batch(batches, CEFIX, "CF1", "2027-03", 10900, 50);
+  BillDraft d = draft(); d.addProduct(CEFIX, 10);
+  assertThatThrownBy(() -> bills.finalizeBill(d)).hasMessage("Missing: patient name, doctor name, doctor address");
+}
+@Test void stockTakenAwayBeforeSavingRejectsWholeBill() {   // Review Focus 3
+  BillDraft d = draft(); d.addProduct(DOLO, 20);
+  batches.removeUnits(b1.id(), 15);
+  assertThatThrownBy(() -> bills.finalizeBill(d)).isInstanceOf(StockException.class)
+      .hasMessage("Only 15 units of DOLO 650 TAB batch B1 left");
+  assertThat(bills.billsOn(TODAY)).isEmpty();
+  BillDraft d2 = draft(); d2.addProduct(DOLO, 10);
+  assertThat(bills.finalizeBill(d2).billNo()).isEqualTo("26-27/000001");
+}
+@Test void numberingRestartsInNewFinancialYear() {   // Review Focus 5
+  Clock march31 = Clock.fixed(Instant.parse("2027-03-31T18:00:00Z"), ZoneId.of("Asia/Kolkata")); // 23:30
+  Clock april1 = Clock.fixed(Instant.parse("2027-03-31T18:40:00Z"), ZoneId.of("Asia/Kolkata"));  // 00:10
+  BillDraft d1 = new BillDraft(batches, march31); d1.addProduct(DOLO, 10);
+  BillDraft d2 = new BillDraft(batches, april1); d2.addProduct(DOLO, 10);
+  assertThat(new BillService(db, batches, customers, march31).finalizeBill(d1).billNo()).isEqualTo("26-27/000001");
+  assertThat(new BillService(db, batches, customers, april1).finalizeBill(d2).billNo()).isEqualTo("27-28/000001");
+}
+@Test void cancelRestoresStockAndKeepsNumber() {
+  BillDraft d = draft(); d.addProduct(DOLO, 20); bills.finalizeBill(d);
+  bills.cancel("26-27/000001");
+  assertThat(batches.findById(b1.id()).orElseThrow().unitsInStock()).isEqualTo(30);
+  assertThat(bills.findByNumber("26-27/000001").orElseThrow().cancelled()).isTrue();
+  assertThatThrownBy(() -> bills.cancel("26-27/000001")).hasMessage("Bill 26-27/000001 is already cancelled");
+  assertThatThrownBy(() -> bills.cancel("26-27/999999")).hasMessage("No bill 26-27/999999");
+}
+@Test void billsOnListsTheDaysBillsInNumberOrder() {
+  for (int i = 0; i < 2; i++) { BillDraft d = draft(); d.addProduct(DOLO, 10); bills.finalizeBill(d); }
+  assertThat(bills.billsOn(TODAY)).extracting(Bill::billNo).containsExactly("26-27/000001", "26-27/000002");
+  assertThat(bills.billsOn(TODAY.plusDays(1))).isEmpty();
+}
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='BillNumbersTest,BillServiceTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** `finalizeBill` checks "Bill is empty", then `"Missing: " + String.join(", ", missingPrescriptionFields())`. Then, in one transaction: `removeUnits` for each line, and on failure throw `StockException("Only N units of <name> batch <no> left")` with the current stock (the whole transaction rolls back, sequence included); take `Sequences.next(c, "bill:" + fy)`; insert the bill and its lines; `customers.remember` when a phone is set. `createdAt` = `LocalDateTime.now(clock)` truncated to seconds. Bills read back rebuild `totals` with `BillCalculator`. `cancel` checks existence and state, adds each line's units back, and sets `cancelled = 1`, `cancelled_at`.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Save bills atomically with financial-year numbering and cancel"
+```
+
+---
+
+### Task 11: Schedule H1/X register
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/register/{RegisterEntry,ScheduleRegister}.java`
+- Test: `core/src/test/java/com/medbilling/core/register/ScheduleRegisterTest.java`
+
+**Interfaces:**
+- Consumes: `Database` (Task 1); `Schedule` (Task 3); `Quantity` (Task 2); bills written by `BillService` (Task 10)
+- Produces:
+  - `record RegisterEntry(LocalDate date, String billNo, String productName, String batchNo, String quantity, Schedule schedule, String patientName, String patientAddress, String doctorName, String doctorAddress)`
+  - `ScheduleRegister(Database)`: `List<RegisterEntry> entries(LocalDate from, LocalDate to)` (inclusive, H1 and X lines only, cancelled bills left out, by bill number then line); `static void writeCsv(List<RegisterEntry>, Writer)`
+
+- [ ] **Step 1: Write the failing test.** Seed DOLO, CEFIX, METHYLPHEN with batches DL1, CF1, MP1. Bill 1: DOLO 10 + CEFIX 10, prescription ("Ravi Kumar", "", "Dr. Rao", "MG Road, Hyderabad"). Bill 2: METHYLPHEN 10, prescription ("Sita Devi", "Ameerpet", "Dr. Iyer", "Banjara Hills"). Bill 3: CEFIX 10 with any prescription, then cancelled.
+
+```java
+var entries = register.entries(TODAY, TODAY);
+assertThat(entries).extracting(RegisterEntry::billNo, RegisterEntry::productName, RegisterEntry::quantity, RegisterEntry::schedule)
+    .containsExactly(tuple("26-27/000001", "CEFIX 200 TAB", "1x10", Schedule.H1),
+                     tuple("26-27/000002", "METHYLPHEN 10 TAB", "1x10", Schedule.X));
+var out = new StringWriter();
+ScheduleRegister.writeCsv(entries, out);
+assertThat(out.toString().split("\r\n")).containsExactly(
+    "Date,Bill No,Drug,Batch,Quantity,Schedule,Patient,Patient Address,Doctor,Doctor Address",
+    "17-12-2026,26-27/000001,CEFIX 200 TAB,CF1,1x10,H1,Ravi Kumar,,Dr. Rao,\"MG Road, Hyderabad\"",
+    "17-12-2026,26-27/000002,METHYLPHEN 10 TAB,MP1,1x10,X,Sita Devi,Ameerpet,Dr. Iyer,Banjara Hills");
+assertThat(register.entries(TODAY.plusDays(1), TODAY.plusDays(2))).isEmpty();
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest=ScheduleRegisterTest`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement** with one query joining `bill_lines` to `bills`. Write the CSV with `CSVFormat.DEFAULT`, dates as `dd-MM-yyyy`.
+
+- [ ] **Step 4: Run** the same command. Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add Schedule H1/X register query and CSV export"
+```
+
+---
+
+### Task 12: Shop settings and backups
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/settings/{ShopProfile,SettingsRepository}.java`, `core/src/main/java/com/medbilling/core/db/Backups.java`
+- Test: `core/src/test/java/com/medbilling/core/settings/SettingsRepositoryTest.java`, `core/src/test/java/com/medbilling/core/db/BackupsTest.java`
+
+**Interfaces:**
+- Consumes: `Database` (Task 1)
+- Produces:
+  - `record ShopProfile(String name, String addressLine, String phone, String gstin, String drugLicence, String receiptPrinter, int receiptWidth, String labelPrinter)`; `static ShopProfile defaults()` = ("My Medical Store", "", "", "", "", "", 48, "")
+  - `SettingsRepository(Database)`: `ShopProfile load()`, `void save(ShopProfile)`
+  - `final class Backups`: `static Path backupNow(Database db, Path dir, LocalDate day)` → `dir/medbilling-YYYY-MM-DD.db` (replaced if it exists); `static void prune(Path dir, int keep)` (keeps the newest `keep` files named `medbilling-*.db`)
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// SettingsRepositoryTest
+assertThat(settings.load()).isEqualTo(ShopProfile.defaults());
+var shop = new ShopProfile("SAI MEDICALS", "12 MG Road, Hyderabad", "9800000000", "36ABCDE1234F1Z5",
+    "20B/123 21B/124", "TVS RP3160", 32, "TSC TE244");
+settings.save(shop);
+assertThat(settings.load()).isEqualTo(shop);
+// BackupsTest (@TempDir dir; db = in-memory with DOLO saved)
+Path file = Backups.backupNow(db, dir, TODAY);
+assertThat(file.getFileName().toString()).isEqualTo("medbilling-2026-12-17.db");
+try (Database copy = Database.open(file)) {
+  assertThat(new ProductRepository(copy, CLOCK).findAll()).containsExactly(DOLO);
+}
+Backups.backupNow(db, dir, TODAY);   // same day: replaced, no error
+for (int i = 0; i < 35; i++)         // 2026-10-01 … 2026-11-04
+  Files.createFile(dir.resolve("medbilling-" + LocalDate.of(2026, 10, 1).plusDays(i) + ".db"));
+Backups.prune(dir, 30);
+try (var files = Files.list(dir)) {
+  assertThat(files.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".db")).sorted().toList())
+      .hasSize(30).doesNotContain("medbilling-2026-10-01.db").contains("medbilling-2026-12-17.db");
+}
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='SettingsRepositoryTest,BackupsTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** Settings are key/value rows (`shop.name`, `shop.address`, `shop.phone`, `shop.gstin`, `shop.dl`, `printer.receipt`, `printer.receipt.width`, `printer.label`); missing keys take the default. `backupNow` creates the folder, deletes a same-day file, then runs SQLite's `backup to '<path>'` on the database connection. `prune` sorts matching names descending and deletes past `keep`.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Add shop settings and daily database backups"
+```
+
+---
+
+### Task 13: Receipts
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/print/{ReceiptFormatter,EscPos,PrinterOutput,PrintFailedException}.java`
+- Test: `core/src/test/java/com/medbilling/core/print/{ReceiptFormatterTest,EscPosTest,PrinterOutputTest}.java`
+
+**Interfaces:**
+- Consumes: `Bill` (Task 10), `BillLine`, `BillCalculator` (Task 9), `ShopProfile` (Task 12), `Quantity`, `Expiry`, `Percent`, `Money` (Task 2)
+- Produces:
+  - `final class ReceiptFormatter`: `static List<String> format(Bill bill, ShopProfile shop)`
+  - `final class EscPos`: `static byte[] encode(List<String> lines)`
+  - `class PrintFailedException extends RuntimeException` (`PrintFailedException(String message)`, `PrintFailedException(String message, Throwable cause)`)
+  - `final class PrinterOutput`: `static void sendRaw(String printerName, byte[] data)`, `static List<String> printerNames()`
+
+- [ ] **Step 1: Write the failing tests.** Width W = `shop.receiptWidth()`. `center(s)` = left-padded by `(W − len) / 2`, no trailing spaces. `lr(left, right)` = left + spaces + right filling W (at least one space; left cut to fit). Layout, in order: centred shop name; centred address, `Ph: <phone>`, `GSTIN: <gstin>`, `DL: <dl>` (each skipped when blank); centred `** CANCELLED **` when cancelled; dashes; `Bill: <no>`; `Date: dd-MM-yyyy HH:mm`; `Customer: <name> <phone>` (trimmed; skipped when both blank); `Patient: <name>` and `Dr: <name>` when a prescription is set; dashes; per line: the product name (cut to W), then `lr("  " + batchNo + " " + MM/YY + " " + quantity, net)`; dashes; `lr("Gross", gross)`; `lr("Discount", "-" + discount)` when discount > 0; `lr("Round off", roundOff)` when non-zero; `lr("TOTAL Rs.", payable)`; dashes; per GST slab `GST <rate>% Tx <taxable> C <cgst> S <sgst>`; centred `Thank you. Get well soon!`. Amounts use `toPlainString()`.
+
+```java
+// ReceiptFormatterTest — bill built from BillCalculator over DOLO (20 units of DL1, 08/27, 10% off)
+// and COFREX (1 unit of SY1, 01/27, 10% off); no. 26-27/000001 at 2026-12-17 14:00; shop from Task 12 test (width 32)
+List<String> out = ReceiptFormatter.format(bill, shop);
+assertThat(out).startsWith("          SAI MEDICALS");
+assertThat(out).contains("-".repeat(32), "Bill: 26-27/000001", "Date: 17-12-2026 14:00",
+    "DOLO 650 TAB", "  DL1 08/27 2x10" + " ".repeat(11) + "54.36",
+    "COFREX SYRUP 100ML", "  SY1 01/27 1 PCS" + " ".repeat(9) + "103.50",
+    "Gross" + " ".repeat(21) + "175.40", "Discount" + " ".repeat(18) + "-17.54",
+    "Round off" + " ".repeat(19) + "0.14", "TOTAL Rs." + " ".repeat(17) + "158.00",
+    "GST 5% Tx 51.77 C 1.29 S 1.30", "GST 18% Tx 87.71 C 7.89 S 7.90");
+assertThat(out.get(out.size() - 1)).isEqualTo("   Thank you. Get well soon!");
+assertThat(out).allMatch(l -> l.length() <= 32);
+assertThat(ReceiptFormatter.format(cancelledCopyOf(bill), shop)).contains("        ** CANCELLED **");
+// EscPosTest
+assertThat(EscPos.encode(List.of("AB", "₹"))).containsExactly(
+    0x1B, 0x40, 'A', 'B', 0x0A, '?', 0x0A, 0x0A, 0x0A, 0x0A, 0x0A, 0x1D, 0x56, 0x42, 0x00);
+// PrinterOutputTest
+assertThatThrownBy(() -> PrinterOutput.sendRaw("No Such Printer", new byte[] {1}))
+    .isInstanceOf(PrintFailedException.class).hasMessage("Printer 'No Such Printer' not found");
+```
+
+(`containsExactly` on a `byte[]` takes `int` varargs via AssertJ's `containsExactly(int...)`.)
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='ReceiptFormatterTest,EscPosTest,PrinterOutputTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** `EscPos.encode`: `ESC @`, each line as US-ASCII (anything else becomes `?`) + LF, four more LFs, then `GS V 66 0`. `PrinterOutput.sendRaw` finds the `PrintService` by exact name (else the not-found message) and prints a `DocFlavor.BYTE_ARRAY.AUTOSENSE` doc; any `PrintException` becomes `PrintFailedException(e.getMessage(), e)`.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Format bills as thermal-printer receipts"
+```
+
+---
+
+### Task 14: Stickers and the print gateway
+
+**Files:**
+- Create: `core/src/main/java/com/medbilling/core/print/{StickerJob,StickerRenderer,StickerPrinter,PrintGateway,DevicePrintGateway}.java`
+- Test: `core/src/test/java/com/medbilling/core/print/{StickerRendererTest,DevicePrintGatewayTest}.java`
+
+**Interfaces:**
+- Consumes: `Product` (Task 3), `Batch` (Task 4), `Bill` (Task 10), `ShopProfile` (Task 12), `ReceiptFormatter`, `EscPos`, `PrinterOutput`, `PrintFailedException` (Task 13)
+- Produces:
+  - `record StickerJob(Product product, Batch batch, int copies)`
+  - `final class StickerRenderer`: `static final int WIDTH_PX = 400, HEIGHT_PX = 200` (50 × 25 mm at 203 dpi); `static BufferedImage render(Product, Batch)`
+  - `final class StickerPrinter`: `static void print(String printerName, List<BufferedImage> labels)`
+  - `interface PrintGateway { void printReceipt(Bill bill, ShopProfile shop); void printStickers(List<StickerJob> jobs, ShopProfile shop); }`
+  - `final class DevicePrintGateway implements PrintGateway`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// StickerRendererTest
+Batch dl1 = new Batch(UUID.randomUUID(), "MB0000001", DOLO.id(), "DL1", YearMonth.of(2027, 8),
+    Money.ofPaise(3020), Money.ZERO, 140);
+BufferedImage img = StickerRenderer.render(DOLO, dl1);
+assertThat(img.getWidth()).isEqualTo(400);
+assertThat(img.getHeight()).isEqualTo(200);
+var bitmap = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(img)));
+assertThat(new MultiFormatReader().decode(bitmap).getText()).isEqualTo("MB0000001");
+// DevicePrintGatewayTest (anyBill: a Bill built as in ReceiptFormatterTest)
+var gateway = new DevicePrintGateway();
+assertThatThrownBy(() -> gateway.printReceipt(anyBill, ShopProfile.defaults()))
+    .isInstanceOf(PrintFailedException.class).hasMessage("No receipt printer set. Choose one in Settings.");
+assertThatThrownBy(() -> gateway.printStickers(List.of(new StickerJob(DOLO, dl1, 1)), ShopProfile.defaults()))
+    .hasMessage("No label printer set. Choose one in Settings.");
+```
+
+- [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='StickerRendererTest,DevicePrintGatewayTest'`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** The sticker is white, with: the product name in bold at the top (cut to fit); a Code 128 barcode of the short code (ZXing `Code128Writer`, about 360 × 90 px, with quiet zones); then `MB0000001  B:DL1  EXP 08/27  MRP 30.20`. `StickerPrinter` uses `java.awt.print.PrinterJob` on the named service, one 50 × 25 mm page per image (not-found message as in `PrinterOutput`). `DevicePrintGateway.printReceipt` = format → encode → `sendRaw(shop.receiptPrinter())`. `printStickers` repeats each job's image `copies` times. A blank printer name gives the messages above.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add core/src
+git commit -m "Render barcode stickers and add the print gateway"
+```
+
+---
+
+### Task 15: Desktop app shell and billing screen
+
+**Files:**
+- Create: `desktop/pom.xml`; `desktop/src/main/java/com/medbilling/desktop/{Main,MedBillingApp,AppPaths,Services,MainView,BillingPane,LinkCodeDialog,PrescriptionDialog}.java`
+- Create: `desktop/src/test/java/com/medbilling/desktop/{FakePrintGateway,AppPathsTest,BillingPaneTest}.java`
+- Modify: `pom.xml` (add module `desktop`), `core/src/test/java/com/medbilling/core/TestData.java` (add `seededDb()`)
+
+**Interfaces:**
+- Consumes: every core service above
+- Produces:
+  - `record Services(Database db, Clock clock, ProductRepository products, BarcodeRepository barcodes, BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner, StockInService stockIn, BillService bills, ScheduleRegister register, SettingsRepository settings, PrintGateway printing, Executor background)` with `static Services create(Database db, Clock clock, PrintGateway printing, Executor background)`
+  - `final class AppPaths`: `static Path dataDir()` (system property `medbilling.home`, else `%APPDATA%\MedBilling` on Windows, else `~/.medbilling`)
+  - `MainView extends BorderPane` (`MainView(Services)`, a `TabPane` with id `tabs`; this task adds tab "Billing (F1)")
+  - `BillingPane extends BorderPane` (`BillingPane(Services)`), node ids: `phoneField`, `nameField`, `scanField`, `qtyField`, `suggestions` (`ListView<Product>`), `lines` (`TableView<BillLine>`), `totalLabel`, `messageLabel`
+  - `LinkCodeDialog.show(Window owner, String code, ProductSearch search)` → `Optional<Product>` (ids `linkSearch`, `linkResults`, `linkOk`)
+  - `PrescriptionDialog.show(Window owner, Prescription current, boolean needsPatientAddress)` → `Optional<Prescription>` (ids `patientName`, `patientAddress`, `doctorName`, `doctorAddress`, `prescriptionOk`)
+  - `FakePrintGateway implements PrintGateway`: `List<Bill> receipts`, `List<StickerJob> stickerJobs`, `void failWith(String message)` (next calls throw `PrintFailedException(message)`)
+  - `TestData.seededDb()`: in-memory db with DOLO, CEFIX, COFREX, METHYLPHEN saved; batches DL1 (DOLO, 2027-08, 3020, 140 → `MB0000001`), CF1 (CEFIX, 2027-03, 10900, 50 → `MB0000002`), SY1 (COFREX, 2027-08, 11500, 5 → `MB0000003`), MP1 (METHYLPHEN, 2027-05, 5000, 30 → `MB0000004`); EAN `8901234567890` linked to DOLO
+
+- [ ] **Step 1: Write the build file.** `desktop/pom.xml`: `core`, `core` test-jar (`<type>test-jar</type>`, test scope), javafx-controls, testfx-junit5, junit-jupiter, assertj-core. Surefire `argLine`: `-Dtestfx.robot=glass -Dprism.order=sw`. Add `desktop` to the parent's modules.
+
+- [ ] **Step 2: Write the failing tests.** `BillingPaneTest extends ApplicationTest`; `start(Stage)` builds `Services.create(TestData.seededDb(), TestData.CLOCK, fake, Runnable::run)` and shows a `BillingPane` in a 1200 × 800 scene. `AppPathsTest` sets `medbilling.home` and expects that path back.
+
+```java
+@Test void knownPhoneFillsNameAndMovesToItems() {
+  services.customers().remember("9848012345", "Ravi Kumar");
+  clickOn("#phoneField").write("98480 12345").type(KeyCode.ENTER);
+  assertThat(lookup("#nameField").queryTextInputControl().getText()).isEqualTo("Ravi Kumar");
+  assertThat(lookup("#scanField").query().isFocused()).isTrue();
+}
+@Test void newPhoneAsksForNameAndIsRememberedOnSave() {
+  clickOn("#phoneField").write("9000000001").type(KeyCode.ENTER);
+  assertThat(lookup("#nameField").query().isFocused()).isTrue();
+  write("Sita").type(KeyCode.ENTER);
+  write("MB0000003").type(KeyCode.ENTER).type(KeyCode.F10);
+  assertThat(services.customers().nameFor("9000000001")).contains("Sita");
+}
+@Test void typedNameJumpsToQuantityThenAddsWithDefaultDiscount() {
+  clickOn("#phoneField").type(KeyCode.ENTER);
+  write("dolo");
+  assertThat(lookup("#suggestions").queryListView().getItems().get(0)).isEqualTo(DOLO);
+  type(KeyCode.ENTER);
+  assertThat(lookup("#qtyField").queryTextInputControl().getText()).isEqualTo("1");
+  write("2").type(KeyCode.ENTER);
+  assertThat(lines()).extracting(BillLine::batchNo, BillLine::units, BillLine::discountBasisPoints)
+      .containsExactly(tuple("DL1", 20, 1000));
+  assertThat(lookup("#totalLabel").queryLabeled().getText()).isEqualTo("Total ₹54.00");
+  assertThat(lookup("#scanField").query().isFocused()).isTrue();
+}
+@Test void stickerScanAddsOnePackAndStaysInScanField() {
+  clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);
+  assertThat(lines()).extracting(BillLine::productName, BillLine::units).containsExactly(tuple("COFREX SYRUP 100ML", 1));
+  assertThat(lookup("#totalLabel").queryLabeled().getText()).isEqualTo("Total ₹115.00");
+  assertThat(lookup("#scanField").query().isFocused()).isTrue();
+}
+@Test void unknownCodeIsLinkedOnceThenRecognised() {
+  clickOn("#scanField").write("8909999999999").type(KeyCode.ENTER);
+  clickOn("#linkSearch").write("cofrex").type(KeyCode.ENTER);
+  assertThat(services.barcodes().findProductId("8909999999999")).contains(COFREX.id());
+  clickOn("#scanField").write("8909999999999").type(KeyCode.ENTER);
+  assertThat(lines()).extracting(BillLine::units).containsExactly(2);
+}
+@Test void quantityDiscountAndDeleteKeys() {
+  clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
+  type(KeyCode.F4); write("15t").type(KeyCode.ENTER);
+  assertThat(lines().get(0).units()).isEqualTo(15);
+  type(KeyCode.F8); write("5").type(KeyCode.ENTER);
+  assertThat(lines().get(0).discountBasisPoints()).isEqualTo(500);
+  type(KeyCode.DELETE);
+  assertThat(lines()).isEmpty();
+}
+@Test void registerDrugAsksForPrescriptionThenSavesAndPrints() {
+  clickOn("#scanField").write("MB0000002").type(KeyCode.ENTER).type(KeyCode.F10);
+  clickOn("#patientName").write("Ravi Kumar");
+  clickOn("#doctorName").write("Dr. Rao");
+  clickOn("#doctorAddress").write("MG Road");
+  clickOn("#prescriptionOk");
+  assertThat(lookup("#messageLabel").queryLabeled().getText()).isEqualTo("Saved bill 26-27/000001");
+  assertThat(fake.receipts).extracting(Bill::billNo).containsExactly("26-27/000001");
+  assertThat(lines()).isEmpty();
+  assertThat(lookup("#phoneField").query().isFocused()).isTrue();
+}
+@Test void printingFailureStillSavesTheBill() {
+  fake.failWith("Printer 'X' not found");
+  clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER).type(KeyCode.F10);
+  assertThat(lookup("#messageLabel").queryLabeled().getText())
+      .isEqualTo("Saved bill 26-27/000001. Printing failed: Printer 'X' not found");
+  assertThat(services.bills().findByNumber("26-27/000001")).isPresent();
+}
+@Test void onlyExpiredStockIsExplained() {
+  Product old = TestData.product("OLDMED 5 TAB", "Oldmedicine");
+  services.products().save(old); services.search().upsert(old);
+  TestData.batch(services.batches(), old, "O1", "2026-11", 1000, 10);
+  clickOn("#scanField").write("oldmed").type(KeyCode.ENTER).type(KeyCode.ENTER);
+  assertThat(lookup("#messageLabel").queryLabeled().getText()).isEqualTo("Only expired stock (Exp 11/26)");
+}
+// helper: List<BillLine> lines() { return lookup("#lines").queryTableView().getItems(); }
+```
+
+- [ ] **Step 3: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='BillingPaneTest,AppPathsTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
+
+- [ ] **Step 4: Implement.**
+  - `Main.main` calls `Application.launch(MedBillingApp.class, args)` (needed to run from a plain jar). `MedBillingApp.start`: open `dataDir/medbilling.db`; `Backups.backupNow` into `dataDir/backups` and `prune(…, 30)`; build `Services` with the system clock, `DevicePrintGateway` and a single daemon-thread executor; show `MainView` at 1280 × 800, titled `MedBilling — <shop name>`. `stop()`: back up again and close the database.
+  - `BillingPane` keeps one `BillDraft`. Focus starts on `phoneField`. Enter there: blank goes to `scanField`. Otherwise normalize it (an error goes to `messageLabel` and focus stays). A known number fills `nameField` and goes to `scanField`; an unknown one clears `nameField` and focuses it. Enter on `nameField` goes to `scanField`.
+  - Typing in `scanField` refreshes `suggestions` (`search(text, 20)`, cell text `NAME  [N UNIT]` with `sellableUnits`). Up/Down move the selection while suggestions show. Enter: `scanner.resolve(text)`. A batch or product hit adds one pack (`packSize` units) and keeps focus. An unknown code-like text opens `LinkCodeDialog`, links the code and adds one pack. Other text picks the selected (or first) suggestion, puts `1` (selected) in `qtyField` and focuses it; with no suggestion it shows `Nothing found for '<text>'`. Enter on `qtyField` adds `Quantity.parseUnits(text, packSize)` of that item and returns to a cleared `scanField`; Esc there cancels it.
+  - Every core exception's message goes to `messageLabel`.
+  - Keys are caught by an event filter on the pane. F4 edits the selected line's quantity (`TextInputDialog`, editor id `qtyInput`). F8 sets the selected line's discount and Ctrl+F8 all lines' (`Percent.parse`, editor id `discountInput`). Both dialogs open with an empty editor. Delete removes the selected line, but only when the focused text field is empty, so Delete still edits text. Esc clears the scan text, or asks "Clear this bill?" when the scan text is empty. The selected line defaults to the last line.
+  - `lines` has columns Item (name, plus ` [H]`, ` [H1]` or ` [X]` for prescription items), Batch, Exp, Qty (`Quantity.display`), MRP, Disc (`Percent.format` + `%`), Amount (the line's net). `totalLabel` = `Total ₹` + `payable.toIndianString()`.
+  - F10: `draft.setCustomer(phone, name)`; when `needsRegisterDetails()` and fields are missing, open `PrescriptionDialog` (patient address shown only when needed) and set the result; then `bills.finalizeBill`. Send `printing.printReceipt` to `background`, posting the outcome with `Platform.runLater`: `Saved bill <no>` or `Saved bill <no>. Printing failed: <message>`. Then clear the draft and fields and focus `phoneField`. Any exception before saving goes to `messageLabel`, keeping the draft.
+
+- [ ] **Step 5: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add pom.xml desktop core/src/test
+git commit -m "Add desktop app with phone-first billing screen"
+```
+
+---
+
+### Task 16: Stock-in screen
+
+**Files:**
+- Create: `desktop/src/main/java/com/medbilling/desktop/StockInPane.java`
+- Modify: `desktop/src/main/java/com/medbilling/desktop/MainView.java` (add tab "Stock In (F5)")
+- Test: `desktop/src/test/java/com/medbilling/desktop/StockInPaneTest.java`
+
+**Interfaces:**
+- Consumes: `Services` (Task 15); `InvoiceCsvParser`, `ParsedInvoice` (Task 7); `StockInService`, `StockInPreview`, `PreviewLine` (Task 8); `StickerJob`, `PrintGateway` (Task 14); `BarcodeRepository.hasCode` (Task 3)
+- Produces: `StockInPane extends BorderPane` (`StockInPane(Services)`, `void loadCsv(Path file)`), ids `distributorField`, `invoiceNoField`, `invoiceDatePicker`, `chooseCsvButton`, `previewTable` (`TableView<PreviewLine>`), `errorsList` (`ListView<String>`), `importButton`, `printStickersButton`, `stockInMessage`
+
+- [ ] **Step 1: Write the failing tests** (`ApplicationTest`, seeded services, `@TempDir`):
+
+```java
+static final String CSV = """
+    Item Name,Pack,Batch No,Exp,Qty,MRP,GST %
+    DOLO 650 TAB,1x10,DL1,08/27,10+2,30.20,5
+    NEWMOX 500 CAP,10'S,NX1,05/27,4,95.50,5
+    """;
+@Test void importAddsStockAndPrintsStickersOnlyForItemsWithoutBarcode() throws Exception {
+  clickOn("#distributorField").write("ABC Pharma");
+  clickOn("#invoiceNoField").write("INV-1");
+  Path file = Files.writeString(dir.resolve("inv.csv"), CSV);
+  interact(() -> pane.loadCsv(file));
+  assertThat(lookup("#previewTable").queryTableView().getItems()).hasSize(2);
+  assertThat(lookup("#errorsList").queryListView().getItems()).isEmpty();
+  clickOn("#importButton");
+  assertThat(lookup("#stockInMessage").queryLabeled().getText()).isEqualTo("Imported 2 items from INV-1");
+  assertThat(services.batches().findByShortCode("MB0000001").orElseThrow().unitsInStock()).isEqualTo(260);
+  assertThat(services.search().search("newmox", 5)).hasSize(1);
+  clickOn("#printStickersButton");
+  assertThat(fake.stickerJobs).extracting(j -> j.product().name(), StickerJob::copies)
+      .containsExactly(tuple("NEWMOX 500 CAP", 4));
+}
+@Test void errorsBlockImport() throws Exception {
+  clickOn("#distributorField").write("ABC Pharma");
+  clickOn("#invoiceNoField").write("INV-2");
+  Path file = Files.writeString(dir.resolve("bad.csv"), CSV.replace("08/27", "13/27"));
+  interact(() -> pane.loadCsv(file));
+  assertThat(lookup("#errorsList").queryListView().getItems()).containsExactly("Row 2: expiry '13/27' not understood");
+  assertThat(lookup("#importButton").queryButton().isDisabled()).isTrue();
+}
+@Test void blankDistributorIsReported() throws Exception {
+  clickOn("#invoiceNoField").write("INV-3");
+  Path file = Files.writeString(dir.resolve("a.csv"), CSV);
+  interact(() -> pane.loadCsv(file));
+  assertThat(lookup("#errorsList").queryListView().getItems()).contains("Enter the distributor name");
+}
+```
+
+- [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest=StockInPaneTest -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.** `loadCsv` reads UTF-8 and keeps the `ParsedInvoice`. The preview is rebuilt whenever the CSV, distributor, invoice number or date changes. The date defaults to today from the clock. `errorsList` shows `RowError.display()`, and `importButton` is enabled only when `canImport()`. Preview columns: Row, Item, New, Generic, Schedule, Disc %, Pack, Batch, Exp, Qty+Free, MRP, GST %. Generic (text) and Schedule (`ComboBoxTableCell`) are editable for new items; Disc % (`Percent.parse`) for every row. Edits go through `replaceProduct`, and an error message goes to `stockInMessage`. Import: `commit`, then `Imported <n lines> items from <invoice no>`. Keep sticker jobs for touched batches whose product has no linked code, with copies = packs + free summed per batch. Then clear the CSV, fields and table, and enable `printStickersButton`. Printing runs on `background`: `Sent <n> stickers to the label printer` or `Printing failed: <message>`. `chooseCsvButton` opens a `FileChooser` (`*.csv`) and calls `loadCsv`.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add desktop
+git commit -m "Add stock-in screen with invoice preview and stickers"
+```
+
+---
+
+### Task 17: Bills and settings screens
+
+**Files:**
+- Create: `desktop/src/main/java/com/medbilling/desktop/{BillsPane,SettingsPane}.java`
+- Modify: `desktop/src/main/java/com/medbilling/desktop/MainView.java` (tabs "Bills (F6)", "Settings (F9)"; F1/F5/F6/F9 select tabs)
+- Test: `desktop/src/test/java/com/medbilling/desktop/{BillsPaneTest,SettingsPaneTest,MainViewTest}.java`
+
+**Interfaces:**
+- Consumes: `Services` (Task 15); `BillService`, `Bill` (Task 10); `ScheduleRegister` (Task 11); `SettingsRepository`, `ShopProfile` (Task 12); `PrinterOutput.printerNames` (Task 13)
+- Produces:
+  - `BillsPane extends BorderPane` (`BillsPane(Services)`, `void refresh()`, `void exportRegister(Path file, LocalDate from, LocalDate to)`), ids `billsDate`, `billsTable` (`TableView<Bill>`), `reprintButton`, `cancelBillButton`, `registerFrom`, `registerTo`, `exportRegisterButton`, `billsMessage`
+  - `SettingsPane extends BorderPane` (`SettingsPane(Services)`), ids `shopName`, `shopAddress`, `shopPhone`, `shopGstin`, `shopDl`, `receiptPrinter`, `receiptWidth`, `labelPrinter`, `saveSettingsButton`, `settingsMessage`
+
+- [ ] **Step 1: Write the failing tests**
+
+```java
+// BillsPaneTest — one DOLO bill (10 units) saved through services.bills() before start
+@Test void listsReprintsAndCancels() {
+  TableView<Bill> table = lookup("#billsTable").queryTableView();
+  assertThat(table.getItems()).extracting(Bill::billNo).containsExactly("26-27/000001");
+  interact(() -> table.getSelectionModel().select(0));
+  clickOn("#reprintButton");
+  assertThat(fake.receipts).hasSize(1);
+  clickOn("#cancelBillButton"); clickOn("OK");
+  assertThat(services.bills().findByNumber("26-27/000001").orElseThrow().cancelled()).isTrue();
+  assertThat(services.batches().findByShortCode("MB0000001").orElseThrow().unitsInStock()).isEqualTo(140);
+}
+@Test void exportsRegister(@TempDir Path dir) throws Exception {
+  Path out = dir.resolve("register.csv");
+  interact(() -> pane.exportRegister(out, TODAY, TODAY));
+  assertThat(Files.readString(out)).startsWith("Date,Bill No,Drug,Batch,Quantity,Schedule");
+  assertThat(lookup("#billsMessage").queryLabeled().getText()).isEqualTo("Saved register to register.csv");
+}
+// SettingsPaneTest
+@Test void savesShopProfile() {
+  clickOn("#shopName").push(KeyCode.CONTROL, KeyCode.A).write("SAI MEDICALS");
+  clickOn("#saveSettingsButton");
+  assertThat(services.settings().load().name()).isEqualTo("SAI MEDICALS");
+  assertThat(lookup("#settingsMessage").queryLabeled().getText()).isEqualTo("Settings saved");
+}
+// MainViewTest
+@Test void functionKeysSwitchTabs() {
+  type(KeyCode.F5);
+  assertThat(lookup("#tabs").<TabPane>query().getSelectionModel().getSelectedItem().getText()).isEqualTo("Stock In (F5)");
+  type(KeyCode.F1);
+  assertThat(lookup("#tabs").<TabPane>query().getSelectionModel().getSelectedItem().getText()).isEqualTo("Billing (F1)");
+}
+```
+
+- [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest='BillsPaneTest,SettingsPaneTest,MainViewTest' -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
+
+- [ ] **Step 3: Implement.**
+  - `BillsPane`: `billsDate` defaults to today; the table shows Bill no, Time, Customer, Items, Total, Status (`Cancelled`/blank) for `billsOn(date)`.
+  - Reprint sends the selected bill to `printing` on `background`.
+  - Cancel asks a confirmation `Alert` ("Cancel bill <no>? Stock will be returned.") and refreshes.
+  - `exportRegisterButton` opens a save `FileChooser` and calls `exportRegister`. It writes `writeCsv(entries(from, to))` and sets `Saved register to <file name>`.
+  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. Save shows `Settings saved`.
+  - `MainView` handles F1, F5, F6 and F9 with scene accelerators.
+
+- [ ] **Step 4: Run** the same command. Expected: all PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add desktop
+git commit -m "Add bills, register export and settings screens"
+```
+
+---
+
+### Task 18: Packaging, CI and README
+
+**Files:**
+- Modify: `desktop/pom.xml` (shade plugin), `desktop/src/main/java/com/medbilling/desktop/MedBillingApp.java` (`--smoke-test`), `README.md`
+- Create: `.github/workflows/build.yml`
+
+**Interfaces:**
+- Consumes: the whole app
+- Produces: `desktop/target/dist/medbilling.jar` (runnable, main class `com.medbilling.desktop.Main`); a Windows app folder built by CI
+
+- [ ] **Step 1: Add packaging.** The shade plugin runs at `package` and writes `desktop/target/dist/medbilling.jar` with manifest main class `com.medbilling.desktop.Main`. `MedBillingApp`: when the raw parameters contain `--smoke-test`, exit 2 seconds after the window is shown (`PauseTransition`, then `Platform.exit()`).
+
+- [ ] **Step 2: Run the smoke test.**
+
+```bash
+mvn -q -DskipTests package && H=$(mktemp -d) && xvfb-run -a java -Dmedbilling.home=$H -jar desktop/target/dist/medbilling.jar --smoke-test; echo "exit=$?"; ls $H $H/backups
+```
+
+Expected: `exit=0`; `$H` holds `medbilling.db` and `backups/`, and `backups` holds `medbilling-<today>.db`.
+
+- [ ] **Step 3: Write `.github/workflows/build.yml`.** On push and pull request:
+  - Job `test` (ubuntu-latest): checkout, setup-java Temurin 21 with Maven cache, `xvfb-run -a mvn -B verify`.
+  - Job `windows-app` (windows-latest, needs `test`): `mvn -B -DskipTests package`, then `jpackage --type app-image --name MedBilling --input desktop/target/dist --main-jar medbilling.jar --main-class com.medbilling.desktop.Main --dest out`. Zip `out/MedBilling` and upload it as artifact `MedBilling-windows`.
+
+- [ ] **Step 4: Rewrite `README.md`.** Cover what the app does (one paragraph), how to run it (`mvn -DskipTests package`, then `java -jar desktop/target/dist/medbilling.jar`), how to test (`xvfb-run -a mvn verify` on Linux, `mvn verify` on Windows), where data and backups live, the invoice CSV columns accepted (the alias list from Task 7) and the billing keys (F1, F4, F5, F6, F8, Ctrl+F8, F9, F10, Del, Esc).
+
+- [ ] **Step 5: Run the full suite** `xvfb-run -a mvn -q verify`. Expected: BUILD SUCCESS, all tests pass.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add desktop/pom.xml desktop/src/main README.md .github
+git commit -m "Package runnable app, add CI with Windows build, document usage"
+```
