@@ -1,0 +1,188 @@
+package com.medbilling.core.billing;
+
+import com.medbilling.core.catalog.Schedule;
+import com.medbilling.core.customer.CustomerRepository;
+import com.medbilling.core.db.Database;
+import com.medbilling.core.db.Sequences;
+import com.medbilling.core.db.Timestamps;
+import com.medbilling.core.money.Money;
+import com.medbilling.core.stock.Batch;
+import com.medbilling.core.stock.BatchRepository;
+import com.medbilling.core.stock.StockException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Saves bills, numbers them and cancels them. */
+public final class BillService {
+    private final Database db;
+    private final BatchRepository batches;
+    private final CustomerRepository customers;
+    private final Clock clock;
+
+    public BillService(Database db, BatchRepository batches, CustomerRepository customers, Clock clock) {
+        this.db = db;
+        this.batches = batches;
+        this.customers = customers;
+        this.clock = clock;
+    }
+
+    /** Saves the draft as a bill: takes the stock, numbers it and remembers the customer, all or nothing. */
+    public Bill finalizeBill(BillDraft draft) {
+        if (draft.isEmpty()) {
+            throw new IllegalStateException("Bill is empty");
+        }
+        List<String> missing = draft.missingPrescriptionFields();
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("Missing: " + String.join(", ", missing));
+        }
+        List<BillLine> lines = draft.lines();
+        LocalDateTime createdAt = Timestamps.now(clock);
+        return db.inTransaction(c -> {
+            for (BillLine line : lines) {
+                if (!batches.removeUnits(line.batchId(), line.units())) {
+                    int left = batches.findById(line.batchId()).map(Batch::unitsInStock).orElse(0);
+                    throw new StockException("Only " + Math.max(0, left) + " units of " + line.productName()
+                            + " batch " + line.batchNo() + " left");
+                }
+            }
+            String fy = BillNumbers.financialYear(createdAt.toLocalDate());
+            String billNo = BillNumbers.format(fy, Sequences.next(c, "bill:" + fy));
+            Bill bill = new Bill(UUID.randomUUID(), billNo, createdAt, draft.customerPhone(), draft.customerName(),
+                    draft.prescription(), lines, BillCalculator.calculate(lines), false);
+            insert(c, bill);
+            if (!bill.customerPhone().isEmpty()) {
+                customers.remember(bill.customerPhone(), bill.customerName());
+            }
+            return bill;
+        });
+    }
+
+    /** Cancels a bill: its stock goes back and its number stays used. */
+    public void cancel(String billNo) {
+        db.inTransaction(c -> {
+            Bill bill = findByNumber(billNo).orElseThrow(() -> new IllegalArgumentException("No bill " + billNo));
+            if (bill.cancelled()) {
+                throw new IllegalStateException("Bill " + billNo + " is already cancelled");
+            }
+            for (BillLine line : bill.lines()) {
+                batches.addUnits(line.batchId(), line.units());
+            }
+            try (PreparedStatement s = c.prepareStatement(
+                    "UPDATE bills SET cancelled = 1, cancelled_at = ? WHERE id = ?")) {
+                s.setString(1, Timestamps.format(Timestamps.now(clock)));
+                s.setString(2, bill.id().toString());
+                s.executeUpdate();
+            }
+            return null;
+        });
+    }
+
+    public Optional<Bill> findByNumber(String billNo) {
+        List<Bill> found = select("SELECT * FROM bills WHERE bill_no = ?", billNo);
+        return found.stream().findFirst();
+    }
+
+    /** The day's bills, cancelled ones included, in number order. */
+    public List<Bill> billsOn(LocalDate day) {
+        return select("SELECT * FROM bills WHERE created_at >= ? AND created_at < ? ORDER BY bill_no",
+                Timestamps.format(day.atStartOfDay()), Timestamps.format(day.plusDays(1).atStartOfDay()));
+    }
+
+    private List<Bill> select(String sql, String... params) {
+        return db.query(c -> {
+            List<Bill> result = new ArrayList<>();
+            try (PreparedStatement s = c.prepareStatement(sql)) {
+                for (int i = 0; i < params.length; i++) {
+                    s.setString(i + 1, params[i]);
+                }
+                try (ResultSet rs = s.executeQuery()) {
+                    while (rs.next()) {
+                        UUID id = UUID.fromString(rs.getString("id"));
+                        List<BillLine> lines = lines(c, id);
+                        result.add(new Bill(id, rs.getString("bill_no"),
+                                Timestamps.parse(rs.getString("created_at")), rs.getString("customer_phone"),
+                                rs.getString("customer_name"),
+                                new Prescription(rs.getString("patient_name"), rs.getString("patient_address"),
+                                        rs.getString("doctor_name"), rs.getString("doctor_address")),
+                                lines, BillCalculator.calculate(lines), rs.getInt("cancelled") == 1));
+                    }
+                }
+            }
+            return result;
+        });
+    }
+
+    private static List<BillLine> lines(Connection c, UUID billId) throws SQLException {
+        List<BillLine> lines = new ArrayList<>();
+        try (PreparedStatement s = c.prepareStatement(
+                "SELECT * FROM bill_lines WHERE bill_id = ? ORDER BY line_no")) {
+            s.setString(1, billId.toString());
+            try (ResultSet rs = s.executeQuery()) {
+                while (rs.next()) {
+                    lines.add(new BillLine(UUID.fromString(rs.getString("product_id")),
+                            UUID.fromString(rs.getString("batch_id")), rs.getString("product_name"),
+                            rs.getString("hsn"), rs.getString("batch_no"), YearMonth.parse(rs.getString("expiry")),
+                            rs.getInt("units"), rs.getInt("pack_size"), rs.getString("unit"),
+                            Money.ofPaise(rs.getLong("mrp_paise")), rs.getInt("gst_bp"), rs.getInt("discount_bp"),
+                            Schedule.valueOf(rs.getString("schedule"))));
+                }
+            }
+        }
+        return lines;
+    }
+
+    private static void insert(Connection c, Bill bill) throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("""
+                INSERT INTO bills (id, bill_no, created_at, customer_phone, customer_name, patient_name,
+                  patient_address, doctor_name, doctor_address, payable_paise)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+            Prescription p = bill.prescription();
+            s.setString(1, bill.id().toString());
+            s.setString(2, bill.billNo());
+            s.setString(3, Timestamps.format(bill.createdAt()));
+            s.setString(4, bill.customerPhone());
+            s.setString(5, bill.customerName());
+            s.setString(6, p.patientName());
+            s.setString(7, p.patientAddress());
+            s.setString(8, p.doctorName());
+            s.setString(9, p.doctorAddress());
+            s.setLong(10, bill.totals().payable().paise());
+            s.executeUpdate();
+        }
+        try (PreparedStatement s = c.prepareStatement("""
+                INSERT INTO bill_lines (bill_id, line_no, product_id, batch_id, product_name, hsn, batch_no, expiry,
+                  units, pack_size, unit, mrp_paise, gst_bp, discount_bp, schedule)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+            int no = 1;
+            for (BillLine l : bill.lines()) {
+                s.setString(1, bill.id().toString());
+                s.setInt(2, no++);
+                s.setString(3, l.productId().toString());
+                s.setString(4, l.batchId().toString());
+                s.setString(5, l.productName());
+                s.setString(6, l.hsn());
+                s.setString(7, l.batchNo());
+                s.setString(8, l.expiry().toString());
+                s.setInt(9, l.units());
+                s.setInt(10, l.packSize());
+                s.setString(11, l.unit());
+                s.setLong(12, l.mrp().paise());
+                s.setInt(13, l.gstBasisPoints());
+                s.setInt(14, l.discountBasisPoints());
+                s.setString(15, l.schedule().name());
+                s.addBatch();
+            }
+            s.executeBatch();
+        }
+    }
+}
