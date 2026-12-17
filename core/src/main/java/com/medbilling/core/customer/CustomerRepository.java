@@ -30,19 +30,29 @@ public final class CustomerRepository {
         });
     }
 
-    /** Stores the name for the phone and logs it for the other counters. */
+    /**
+     * Stores the name for the phone and logs it for the other counters. A blank name, or the name already stored,
+     * changes nothing and is not logged: a bill saved without the name must not wipe it on every counter.
+     */
     public void remember(String phone, String name) {
+        String given = name == null ? "" : name.strip();
+        if (given.isEmpty()) {
+            return;
+        }
         db.inTransaction(c -> {
+            if (nameFor(phone).filter(given::equals).isPresent()) {
+                return null;
+            }
             LocalDateTime now = Timestamps.now(clock);
             try (PreparedStatement s = c.prepareStatement("""
                     INSERT INTO customers (phone, name, updated_at) VALUES (?, ?, ?)
                     ON CONFLICT (phone) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at""")) {
                 s.setString(1, phone);
-                s.setString(2, name);
+                s.setString(2, given);
                 s.setString(3, Timestamps.format(now));
                 s.executeUpdate();
             }
-            ChangeLog.record(c, now, "customer", phone, ChangeLog.fields("phone", phone, "name", name));
+            ChangeLog.record(c, now, "customer", phone, ChangeLog.fields("phone", phone, "name", given));
             return null;
         });
     }

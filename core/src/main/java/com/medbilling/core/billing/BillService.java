@@ -71,7 +71,10 @@ public final class BillService {
             String fy = BillNumbers.financialYear(createdAt.toLocalDate());
             int counter = SettingsRepository.counterNumberOn(c);
             String billNo = BillNumbers.format(fy, counter, Sequences.next(c, BillNumbers.sequenceName(fy, counter)));
-            Bill bill = new Bill(draft.id(), billNo, createdAt, draft.customerPhone(), draft.customerName(),
+            String name = draft.customerName().isBlank() && !draft.customerPhone().isEmpty()
+                    ? customers.nameFor(draft.customerPhone()).orElse("")   // phone typed, name not looked up
+                    : draft.customerName();
+            Bill bill = new Bill(draft.id(), billNo, createdAt, draft.customerPhone(), name,
                     draft.prescription(), lines, BillCalculator.calculate(lines), false);
             insert(c, bill);
             ChangeLog.record(c, createdAt, "bill", bill.id().toString(), bill);

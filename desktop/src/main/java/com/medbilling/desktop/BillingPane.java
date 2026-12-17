@@ -272,6 +272,11 @@ public final class BillingPane extends BorderPane implements LineActions {
         nameField.setPromptText("Customer name");
         nameField.setAccessibleText("Customer name");
         phoneField.setOnAction(e -> submitPhone());
+        phoneField.focusedProperty().addListener((obs, was, now) -> {   // tapped away without Enter
+            if (!now) {
+                lookUpTypedPhone();
+            }
+        });
         nameField.setOnAction(e -> submitName());
         VBox phoneBox = labelled("Phone", phoneField);
         VBox nameBox = labelled("Name", nameField);
@@ -479,6 +484,27 @@ public final class BillingPane extends BorderPane implements LineActions {
         } catch (IllegalArgumentException e) {
             error(e.getMessage());
         }
+    }
+
+    /** Fills in a returning customer's name for a phone typed without Enter; moves no focus and shows no error. */
+    private void lookUpTypedPhone() {
+        String phone;
+        try {
+            phone = Phone.normalize(phoneField.getText());
+        } catch (IllegalArgumentException e) {
+            return;   // saving says what is wrong
+        }
+        if (phone.isEmpty() || (phone.equals(draft.customerPhone()) && !nameField.getText().isBlank())) {
+            return;
+        }
+        phoneField.setText(phone);
+        Optional<String> known = services.customers().nameFor(phone);
+        if (known.isPresent() && nameField.getText().isBlank()) {
+            nameField.setText(known.get());
+        }
+        draft.setCustomer(phone, nameField.getText());
+        showReturning(known.isPresent());
+        refresh(selectedLine());
     }
 
     private void submitName() {

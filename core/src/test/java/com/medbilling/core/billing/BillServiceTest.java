@@ -144,4 +144,14 @@ class BillServiceTest {
         assertThatThrownBy(() -> bills.finalizeBill(d)).hasMessage("Batch E1 expired (Exp 11/26)");
         assertThat(batches.findById(e1.id()).orElseThrow().unitsInStock()).isEqualTo(10);
     }
+
+    @Test
+    void phoneWithoutANameBillsTheKnownName() {
+        customers.remember("9848012345", "Ravi Kumar");
+        BillDraft d = draft();
+        d.setCustomer("9848012345", "");
+        d.addProduct(DOLO, 10);
+        assertThat(bills.finalizeBill(d).customerName()).isEqualTo("Ravi Kumar");
+        assertThat(customers.nameFor("9848012345")).contains("Ravi Kumar");
+    }
 }

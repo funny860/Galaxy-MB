@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.medbilling.core.db.Database;
+import com.medbilling.core.sync.ChangeLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -32,5 +33,16 @@ class CustomerRepositoryTest {
         customers.remember("9848012345", "Ravi Kumar");
         assertThat(customers.nameFor("9848012345")).contains("Ravi Kumar");
         assertThat(customers.nameFor("9000000000")).isEmpty();
+    }
+
+    @Test
+    void blankNameNeverReplacesAStoredOneAndSameNameIsNotLoggedAgain() {
+        customers.remember("9848012345", "Ravi Kumar");
+        customers.remember("9848012345", "");
+        customers.remember("9848012345", "Ravi Kumar");
+        customers.remember("9000000001", " ");
+        assertThat(customers.nameFor("9848012345")).contains("Ravi Kumar");
+        assertThat(customers.nameFor("9000000001")).isEmpty();
+        assertThat(new ChangeLog(db).after(0, 0, 100)).hasSize(1);
     }
 }

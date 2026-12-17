@@ -364,4 +364,18 @@ class BillingPaneTest extends ApplicationTest {
         assertThat(controls).hasSizeGreaterThanOrEqualTo(10)
                 .allSatisfy(n -> assertThat(n.getLayoutBounds().getHeight()).isGreaterThanOrEqualTo(44));
     }
+
+    @Test
+    void phoneTypedWithoutEnterStillFindsTheName() {
+        services.customers().remember("9848012345", "Ravi Kumar");
+        clickOn("#phoneField").write("98480 12345");
+        clickOn("#scanField");
+        assertThat(lookup("#nameField").queryTextInputControl().getText()).isEqualTo("Ravi Kumar");
+        assertThat(lookup("#returningLabel").query().isVisible()).isTrue();
+        assertThat(lookup("#scanField").query().isFocused()).isTrue();
+        write("dolo").type(KeyCode.ENTER).type(KeyCode.ENTER).type(KeyCode.F10);
+        assertThat(services.bills().billsOn(TestData.TODAY)).extracting(Bill::customerName)
+                .containsExactly("Ravi Kumar");
+        assertThat(services.customers().nameFor("9848012345")).contains("Ravi Kumar");
+    }
 }
