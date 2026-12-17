@@ -4,6 +4,7 @@ import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.sync.CounterInfo;
 import com.medbilling.core.sync.ShopKey;
+import com.medbilling.core.sync.SyncClient;
 import com.medbilling.core.sync.SyncServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -204,7 +205,7 @@ public final class CountersPane extends VBox {
             message("Type the main counter's address", "error");
             return;
         }
-        services.settings().put("counter.main_address", address);
+        services.settings().put("counter.main_address", SyncClient.withPort(address));
         services.settings().put("counter.shop_key", key);
         message("Saved", "ok");
         showFace();

@@ -164,4 +164,17 @@ class CountersPaneTest extends ApplicationTest {
                 .isEqualTo("The shop key has 16 letters and digits");
         assertThat(services.settings().get("counter.shop_key", "")).isEqualTo("ABCDEFGHJKLMNPQR");
     }
+
+    @Test
+    void anAddressTypedWithoutAPortGetsTheCountersPort() {
+        interact(() -> {
+            services.settings().setCounter(2, CounterRole.JOINED);
+            services.settings().put("counter.main_address", "192.168.1.10:47800");
+            stage.getScene().setRoot(new CountersPane(services, control, findAt));
+            lookup("#mainAddressField").queryTextInputControl().setText("192.168.1.20");
+        });
+        clickOn("#shopKeyField").write("abcd-efgh-jklm-npqr");
+        clickOn("#saveCounterButton");
+        assertThat(services.settings().get("counter.main_address", "")).isEqualTo("192.168.1.20:47800");
+    }
 }

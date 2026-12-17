@@ -239,7 +239,8 @@ public final class SyncClient {
         return JsonParser.parseString(new String(bytes, UTF_8)).getAsJsonObject();
     }
 
-    private static String withPort(String address) {
+    /** {@code host} becomes {@code host:47800}; {@code host:port} stays as it is. */
+    public static String withPort(String address) {
         String a = address == null ? "" : address.strip();
         return a.contains(":") ? a : a + ":" + SyncServer.HTTP_PORT;
     }
