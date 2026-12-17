@@ -1,15 +1,36 @@
 package com.medbilling.core;
 
+import com.medbilling.core.catalog.Product;
+import com.medbilling.core.catalog.Schedule;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.UUID;
 
 public final class TestData {
     public static final ZoneId ZONE = ZoneId.of("Asia/Kolkata");
     public static final Clock CLOCK = Clock.fixed(Instant.parse("2026-12-17T08:30:00Z"), ZONE);
     public static final LocalDate TODAY = LocalDate.of(2026, 12, 17);
 
+    public static final Product DOLO = new Product(id(1), "DOLO 650 TAB", "Paracetamol", "Micro Labs", "30049099",
+            500, 10, "TAB", Schedule.NONE, 1000);
+    public static final Product CEFIX = new Product(id(2), "CEFIX 200 TAB", "Cefixime", "Acme Pharma", "30042019",
+            500, 10, "TAB", Schedule.H1, 0);
+    public static final Product COFREX = new Product(id(3), "COFREX SYRUP 100ML", "Dextromethorphan", "Acme Pharma",
+            "30049099", 1800, 1, "PCS", Schedule.NONE, 0);
+    public static final Product METHYLPHEN = new Product(id(4), "METHYLPHEN 10 TAB", "Methylphenidate", "Acme Pharma",
+            "30049099", 500, 10, "TAB", Schedule.X, 0);
+
     private TestData() {
+    }
+
+    public static Product product(String name, String generic) {
+        return new Product(UUID.randomUUID(), name, generic, "Acme Pharma", "30049099", 500, 10, "TAB",
+                Schedule.NONE, 0);
+    }
+
+    private static UUID id(int n) {
+        return UUID.fromString(String.format("00000000-0000-0000-0000-%012d", n));
     }
 }
