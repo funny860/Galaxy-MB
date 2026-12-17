@@ -111,6 +111,17 @@ public final class Database implements AutoCloseable {
         }
     }
 
+    /** Replaces this database's contents with the file's (another shop database, such as a backup). */
+    public synchronized void restoreFrom(Path file) {
+        String path = file.toAbsolutePath().toString().replace("'", "''");
+        query(c -> {
+            try (Statement s = c.createStatement()) {
+                s.executeUpdate("restore from '" + path + "'");
+            }
+            return null;
+        });
+    }
+
     public synchronized int schemaVersion() {
         return query(Database::userVersion);
     }

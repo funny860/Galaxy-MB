@@ -1,0 +1,197 @@
+package com.medbilling.core.sync;
+
+import static com.medbilling.core.TestData.CLOCK;
+import static com.medbilling.core.TestData.TODAY;
+import static com.medbilling.core.sync.TestShop.DOLO_CSV;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.medbilling.core.billing.DraftBook;
+import com.medbilling.core.db.Database;
+import com.medbilling.core.settings.CounterRole;
+import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.settings.ShopProfile;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class SyncTest {
+    @TempDir
+    Path dir;
+
+    private TestShop main;
+    private String key;
+    private SyncServer server;
+    private String addr;
+    private Database c2db;
+    private TestShop c2;
+    private SyncClient client;
+
+    @BeforeEach
+    void startMain() throws IOException {
+        main = new TestShop(1, CLOCK);
+        main.settings.put("shop.name", "SAI MEDICALS");
+        key = ShopKey.generate();
+        main.settings.put("counter.shop_key", key);
+        main.importInvoice("INV-1", DOLO_CSV);
+        server = new SyncServer(main.db, main.applier, main.log, main.settings, CLOCK);
+        server.start(0, 0);
+        addr = "127.0.0.1:" + server.port();
+        c2db = Database.open(dir.resolve("c2.db"));
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop();
+        c2db.close();
+        main.close();
+    }
+
+    private int joinC2() {
+        int number = SyncClient.join(c2db, CLOCK, addr, ShopKey.display(key).toLowerCase(), "Counter by the door");
+        c2 = new TestShop(c2db, CLOCK);
+        client = new SyncClient(c2.db, c2.applier, c2.log, c2.settings, CLOCK,
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), server.discoveryPort()));
+        return number;
+    }
+
+    @Test
+    void counterJoinsWithACopyOfTheShop() {
+        main.settings.save(new ShopProfile("SAI MEDICALS", "", "", "", "", "TVS RP3160", 32, ""));
+        main.sell(main.dolo(), 20);
+        new DraftBook(main.db, main.products, main.batches, CLOCK).newDraft().addProduct(main.dolo(), 10);
+        assertThat(joinC2()).isEqualTo(2);
+        assertThat(c2.settings.counterNumber()).isEqualTo(2);
+        assertThat(c2.settings.counterRole()).isEqualTo(CounterRole.JOINED);
+        assertThat(c2.bills.billsOn(TODAY)).hasSize(1);
+        assertThat(c2.batches.findByShortCode("MB0000001").orElseThrow().unitsInStock()).isEqualTo(100);
+        assertThat(c2.settings.load().name()).isEqualTo("SAI MEDICALS");
+        assertThat(c2.settings.load().receiptPrinter()).isEmpty();        // printers are set on each counter
+        assertThat(c2.settings.get("counter.shop_key", "")).isEqualTo(key);
+        assertThat(c2.settings.get("counter.main_address", "")).isEqualTo(addr);
+        assertThat(new DraftBook(c2.db, c2.products, c2.batches, CLOCK).open()).isEmpty();   // open bills stay put
+        assertThat(server.counters()).containsExactly(new CounterInfo(2, "Counter by the door", null));
+    }
+
+    @Test
+    void secondJoinGetsTheNextNumber() throws IOException {
+        joinC2();
+        try (Database c3db = Database.open(dir.resolve("c3.db"))) {
+            assertThat(SyncClient.join(c3db, CLOCK, addr, key, "Back counter")).isEqualTo(3);
+        }
+        assertThat(server.counters()).extracting(CounterInfo::number).containsExactly(2, 3);
+    }
+
+    @Test
+    void billsAndStockFlowBothWays() {
+        joinC2();
+        c2.sell(c2.dolo(), 20);
+        SyncStatus s = client.syncOnce();
+        assertThat(s).isEqualTo(new SyncStatus(true, LocalDateTime.of(2026, 12, 17, 14, 0), 0, ""));
+        assertThat(main.bills.findByNumber("26-27/C2-000001")).isPresent();
+        assertThat(main.batches.findByShortCode("MB0000001").orElseThrow().unitsInStock()).isEqualTo(100);
+        main.importInvoice("INV-2", DOLO_CSV.replace("DL1", "DL2"));
+        client.syncOnce();
+        assertThat(c2.batches.findByShortCode("MB0000002").orElseThrow().unitsInStock()).isEqualTo(120);
+        assertThat(server.counters().get(0).lastSeen()).isEqualTo(LocalDateTime.of(2026, 12, 17, 14, 0));
+        assertThat(c2.log.after(0, 0, 1000)).extracting(Change::id)
+                .doesNotHaveDuplicates()
+                .containsAll(main.log.after(0, 0, 1000).stream().map(Change::id).toList());
+    }
+
+    @Test
+    void manyChangesGoInSeveralRounds() {
+        joinC2();
+        for (int i = 0; i < 1203; i++) {
+            c2.customers.remember(String.format("98480%05d", i), "Customer " + i);
+        }
+        assertThat(client.syncOnce().connected()).isTrue();
+        assertThat(main.customers.nameFor("9848001202")).contains("Customer 1202");
+        for (int i = 0; i < 1203; i++) {
+            main.customers.remember(String.format("97000%05d", i), "Walk-in " + i);
+        }
+        client.syncOnce();
+        assertThat(c2.customers.nameFor("9700001202")).contains("Walk-in 1202");
+    }
+
+    @Test
+    void keepsBillingWhileMainIsDownAndFindsItAgain() throws Exception {
+        joinC2();
+        server.stop();
+        c2.sell(c2.dolo(), 10);
+        c2.sell(c2.dolo(), 10);
+        SyncStatus down = client.syncOnce();
+        assertThat(down.connected()).isFalse();
+        assertThat(down.problem()).isEqualTo("Main counter not reachable");
+        assertThat(down.unsentBills()).isEqualTo(2);
+        assertThat(down.lastContact()).isEqualTo(LocalDateTime.of(2026, 12, 17, 14, 0));
+        server = new SyncServer(main.db, main.applier, main.log, main.settings, CLOCK);
+        server.start(0, 0);                                    // the main PC came back on a new address
+        client = new SyncClient(c2.db, c2.applier, c2.log, c2.settings, CLOCK,
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), server.discoveryPort()));
+        assertThat(client.syncOnce().unsentBills()).isZero();
+        assertThat(main.bills.billsOn(TODAY)).hasSize(2);
+        assertThat(c2.settings.get("counter.main_address", "")).isEqualTo("127.0.0.1:" + server.port());
+    }
+
+    @Test
+    void changedShopKeyIsReported() {
+        joinC2();
+        main.settings.put("counter.shop_key", ShopKey.generate());
+        SyncStatus s = client.syncOnce();
+        assertThat(s.connected()).isFalse();
+        assertThat(s.problem()).isEqualTo("Wrong shop key");
+    }
+
+    @Test
+    void standaloneCounterHasNothingToSync() {
+        SyncClient alone = new SyncClient(main.db, main.applier, main.log, main.settings, CLOCK,
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), server.discoveryPort()));
+        assertThat(alone.syncOnce()).isEqualTo(new SyncStatus(true, null, 0, ""));
+    }
+
+    @Test
+    void joiningIsRefusedWithAReason() throws Exception {
+        assertThatThrownBy(() -> SyncClient.join(c2db, CLOCK, addr, "ABCD", "C"))
+                .hasMessage("The shop key has 16 letters and digits");
+        assertThatThrownBy(() -> SyncClient.join(c2db, CLOCK, addr, ShopKey.generate(), "C"))
+                .isInstanceOf(WrongKeyException.class).hasMessage("Wrong shop key");
+        int closed;
+        try (ServerSocket s = new ServerSocket(0)) {
+            closed = s.getLocalPort();
+        }
+        assertThatThrownBy(() -> SyncClient.join(c2db, CLOCK, "127.0.0.1:" + closed, key, "C"))
+                .hasMessage("No main counter at 127.0.0.1:" + closed);
+        for (int n = 2; n <= 9; n++) {
+            int k = n;
+            main.db.inTransaction(c -> c.createStatement().executeUpdate(
+                    "INSERT INTO counters VALUES (" + k + ", 'C', '2026-12-17T14:00:00', NULL)"));
+        }
+        assertThatThrownBy(() -> SyncClient.join(c2db, CLOCK, addr, key, "C"))
+                .hasMessage("This shop already has 9 counters");
+        assertThat(new SettingsRepository(c2db, CLOCK).counterRole()).isEqualTo(CounterRole.STANDALONE);
+    }
+
+    @Test
+    void aPcWithBillsCannotJoin() {
+        TestShop used = new TestShop(c2db, CLOCK);
+        used.importInvoice("INV-9", DOLO_CSV);
+        used.sell(used.dolo(), 10);
+        assertThatThrownBy(() -> SyncClient.join(c2db, CLOCK, addr, key, "C"))
+                .hasMessage("This PC already has bills. Join from a fresh install.");
+    }
+
+    @Test
+    void findsTheMainCounterOnTheNetwork() {
+        assertThat(CounterFinder.find(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.discoveryPort()),
+                Duration.ofMillis(500))).containsExactly(new FoundMain("SAI MEDICALS", "127.0.0.1", server.port()));
+    }
+}
