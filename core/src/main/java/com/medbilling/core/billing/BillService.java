@@ -5,11 +5,13 @@ import com.medbilling.core.customer.CustomerRepository;
 import com.medbilling.core.db.Database;
 import com.medbilling.core.db.Sequences;
 import com.medbilling.core.db.Timestamps;
+import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.money.Money;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
 import com.medbilling.core.stock.Expiry;
 import com.medbilling.core.stock.StockException;
+import com.medbilling.core.sync.ChangeLog;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -38,8 +40,8 @@ public final class BillService {
     }
 
     /**
-     * Saves the draft as a bill under the draft's id: takes the stock, numbers it, remembers the customer and
-     * removes the stored open bill, all or nothing.
+     * Saves the draft as a bill under the draft's id: takes the stock, numbers it from this counter's own sequence,
+     * logs it, remembers the customer and removes the stored open bill, all or nothing.
      */
     public Bill finalizeBill(BillDraft draft) {
         if (draft.isEmpty()) {
@@ -67,10 +69,12 @@ public final class BillService {
                 }
             }
             String fy = BillNumbers.financialYear(createdAt.toLocalDate());
-            String billNo = BillNumbers.format(fy, Sequences.next(c, "bill:" + fy));
+            int counter = SettingsRepository.counterNumberOn(c);
+            String billNo = BillNumbers.format(fy, counter, Sequences.next(c, BillNumbers.sequenceName(fy, counter)));
             Bill bill = new Bill(draft.id(), billNo, createdAt, draft.customerPhone(), draft.customerName(),
                     draft.prescription(), lines, BillCalculator.calculate(lines), false);
             insert(c, bill);
+            ChangeLog.record(c, createdAt, "bill", bill.id().toString(), bill);
             try (PreparedStatement s = c.prepareStatement("DELETE FROM drafts WHERE id = ?")) {
                 s.setString(1, draft.id().toString());
                 s.executeUpdate();
@@ -82,7 +86,7 @@ public final class BillService {
         });
     }
 
-    /** Cancels a bill: its stock goes back and its number stays used. */
+    /** Cancels a bill: its stock goes back, its number stays used, and the cancel is logged. */
     public void cancel(String billNo) {
         db.inTransaction(c -> {
             Bill bill = findByNumber(billNo).orElseThrow(() -> new IllegalArgumentException("No bill " + billNo));
@@ -92,12 +96,15 @@ public final class BillService {
             for (BillLine line : bill.lines()) {
                 batches.addUnits(line.batchId(), line.units());
             }
+            LocalDateTime now = Timestamps.now(clock);
             try (PreparedStatement s = c.prepareStatement(
                     "UPDATE bills SET cancelled = 1, cancelled_at = ? WHERE id = ?")) {
-                s.setString(1, Timestamps.format(Timestamps.now(clock)));
+                s.setString(1, Timestamps.format(now));
                 s.setString(2, bill.id().toString());
                 s.executeUpdate();
             }
+            ChangeLog.record(c, now, "cancel", bill.id().toString(),
+                    ChangeLog.fields("billId", bill.id().toString(), "cancelledAt", Timestamps.format(now)));
             return null;
         });
     }

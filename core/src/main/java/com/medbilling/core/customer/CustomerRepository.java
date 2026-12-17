@@ -2,9 +2,11 @@ package com.medbilling.core.customer;
 
 import com.medbilling.core.db.Database;
 import com.medbilling.core.db.Timestamps;
+import com.medbilling.core.sync.ChangeLog;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 /** One name per phone number; the latest name typed wins. */
@@ -28,16 +30,19 @@ public final class CustomerRepository {
         });
     }
 
+    /** Stores the name for the phone and logs it for the other counters. */
     public void remember(String phone, String name) {
         db.inTransaction(c -> {
+            LocalDateTime now = Timestamps.now(clock);
             try (PreparedStatement s = c.prepareStatement("""
                     INSERT INTO customers (phone, name, updated_at) VALUES (?, ?, ?)
                     ON CONFLICT (phone) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at""")) {
                 s.setString(1, phone);
                 s.setString(2, name);
-                s.setString(3, Timestamps.format(Timestamps.now(clock)));
+                s.setString(3, Timestamps.format(now));
                 s.executeUpdate();
             }
+            ChangeLog.record(c, now, "customer", phone, ChangeLog.fields("phone", phone, "name", name));
             return null;
         });
     }

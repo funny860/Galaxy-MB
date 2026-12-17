@@ -17,4 +17,13 @@ class BillNumbersTest {
     void formatsSixDigitSequence() {
         assertThat(BillNumbers.format("26-27", 1)).isEqualTo("26-27/000001");
     }
+
+    @Test
+    void otherCountersCarryTheirNumber() {
+        assertThat(BillNumbers.format("26-27", 1, 7)).isEqualTo("26-27/000007");
+        assertThat(BillNumbers.format("26-27", 2, 1)).isEqualTo("26-27/C2-000001");
+        assertThat(BillNumbers.counterOf("26-27/C2-000001")).isEqualTo(2);
+        assertThat(BillNumbers.counterOf("26-27/C12-000001")).isEqualTo(12);
+        assertThat(BillNumbers.counterOf("26-27/000001")).isEqualTo(1);
+    }
 }

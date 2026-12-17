@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.medbilling.core.db.Database;
+import com.medbilling.core.sync.Change;
+import com.medbilling.core.sync.ChangeLog;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -45,5 +47,33 @@ class SettingsRepositoryTest {
         assertThat(settings.largeText()).isFalse();
         settings.setLargeText(true);
         assertThat(settings.largeText()).isTrue();
+    }
+
+    @Test
+    void onlyShopWideSettingsAreShared() {
+        assertThat(settings.counterNumber()).isEqualTo(1);
+        assertThat(settings.counterRole()).isEqualTo(CounterRole.STANDALONE);
+        assertThat(SettingsRepository.isShopWide("shop.name")).isTrue();
+        assertThat(SettingsRepository.isShopWide("drafts.expiry.minutes")).isTrue();
+        assertThat(SettingsRepository.isShopWide("printer.receipt")).isFalse();
+        assertThat(SettingsRepository.isShopWide("ui.large_text")).isFalse();
+        assertThat(SettingsRepository.isShopWide("counter.number")).isFalse();
+        var shop = new ShopProfile("SAI MEDICALS", "", "", "", "", "", 48, "");
+        settings.save(shop);
+        settings.save(shop);                         // unchanged values log nothing
+        settings.setDraftExpiryMinutes(30);
+        assertThat(new ChangeLog(db).after(0, 0, 100)).extracting(Change::entity)
+                .containsExactly("shop.name", "drafts.expiry.minutes");
+    }
+
+    @Test
+    void counterNumberAndRoleRoundTrip() {
+        settings.setCounter(3, CounterRole.JOINED);
+        assertThat(settings.counterNumber()).isEqualTo(3);
+        assertThat(settings.counterRole()).isEqualTo(CounterRole.JOINED);
+        assertThat(settings.get("counter.number", "1")).isEqualTo("3");
+        assertThat(settings.get("no.such.key", "fallback")).isEqualTo("fallback");
+        settings.put("printer.receipt", "TVS RP3160");
+        assertThat(settings.load().receiptPrinter()).isEqualTo("TVS RP3160");
     }
 }

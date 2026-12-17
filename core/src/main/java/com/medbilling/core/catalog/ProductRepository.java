@@ -2,10 +2,12 @@ package com.medbilling.core.catalog;
 
 import com.medbilling.core.db.Database;
 import com.medbilling.core.db.Timestamps;
+import com.medbilling.core.sync.ChangeLog;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -24,9 +26,10 @@ public final class ProductRepository {
         this.clock = clock;
     }
 
-    /** Inserts the item, or updates it if its id is already stored. */
+    /** Inserts the item, or updates it if its id is already stored, and logs it for the other counters. */
     public void save(Product p) {
         db.inTransaction(c -> {
+            LocalDateTime now = Timestamps.now(clock);
             try (PreparedStatement s = c.prepareStatement("""
                     INSERT INTO products (id, name, name_key, generic_name, manufacturer, hsn, gst_bp, pack_size,
                       unit, schedule, default_discount_bp, updated_at)
@@ -47,9 +50,10 @@ public final class ProductRepository {
                 s.setString(9, p.unit());
                 s.setString(10, p.schedule().name());
                 s.setInt(11, p.defaultDiscountBasisPoints());
-                s.setString(12, Timestamps.format(Timestamps.now(clock)));
+                s.setString(12, Timestamps.format(now));
                 s.executeUpdate();
             }
+            ChangeLog.record(c, now, "product", p.id().toString(), p);
             return null;
         });
     }

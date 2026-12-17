@@ -10,6 +10,8 @@ import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
 import com.medbilling.core.stock.Expiry;
+import com.medbilling.core.sync.ChangeLog;
+import com.medbilling.core.sync.PurchaseChange;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Clock;
@@ -88,7 +90,10 @@ public final class StockInService {
         return new StockInPreview(dist, inv, invoiceDate, lines, errors, stored);
     }
 
-    /** Saves the whole invoice in one transaction and returns the batches it touched, as they now stand. */
+    /**
+     * Saves the whole invoice in one transaction, logs it (after any items it adds or edits, so another counter
+     * learns an item before its stock) and returns the batches it touched, as they now stand.
+     */
     public List<Batch> commit(StockInPreview preview) {
         if (!preview.canImport()) {
             throw new IllegalStateException("Fix the errors before importing");
@@ -117,12 +122,19 @@ public final class StockInService {
             }
             toSave.values().forEach(products::save);
             List<UUID> ids = new ArrayList<>();
+            Map<UUID, PurchaseChange.BatchIn> batchesIn = new LinkedHashMap<>();
+            List<PurchaseChange.Line> linesIn = new ArrayList<>();
             for (PreviewLine line : lines) {
                 InvoiceRow row = line.row();
                 UUID productId = line.product().id();
                 Batch batch = batches.findByProductAndBatchNo(productId, row.batchNo())
                         .orElseGet(() -> batches.insert(productId, row.batchNo(), row.expiry(), row.mrp(), row.rate(), 0));
-                batches.addUnits(batch.id(), (row.packs() + row.freePacks()) * row.packSize());
+                int units = (row.packs() + row.freePacks()) * row.packSize();
+                batches.addUnits(batch.id(), units);
+                batchesIn.putIfAbsent(batch.id(), new PurchaseChange.BatchIn(batch.id(), batch.shortCode(),
+                        batch.productId(), batch.batchNo(), batch.expiry(), batch.mrp(), batch.purchaseRate()));
+                linesIn.add(new PurchaseChange.Line(row.rowNumber(), batch.id(), row.packs(), row.freePacks(),
+                        row.rate(), units));
                 try (PreparedStatement s = c.prepareStatement("INSERT INTO purchase_lines (purchase_id, row_no, "
                         + "batch_id, packs, free_packs, rate_paise) VALUES (?, ?, ?, ?, ?, ?)")) {
                     s.setString(1, purchaseId.toString());
@@ -137,6 +149,9 @@ public final class StockInService {
                     ids.add(batch.id());
                 }
             }
+            ChangeLog.record(c, now, "purchase", purchaseId.toString(), new PurchaseChange(purchaseId,
+                    preview.distributor(), preview.invoiceNo(), preview.invoiceDate(), now,
+                    List.copyOf(batchesIn.values()), linesIn));
             return ids;
         });
         toSave.values().forEach(search::upsert);

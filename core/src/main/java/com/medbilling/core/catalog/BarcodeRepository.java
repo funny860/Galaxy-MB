@@ -1,6 +1,8 @@
 package com.medbilling.core.catalog;
 
 import com.medbilling.core.db.Database;
+import com.medbilling.core.db.Timestamps;
+import com.medbilling.core.sync.ChangeLog;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Clock;
@@ -17,7 +19,7 @@ public final class BarcodeRepository {
         this.clock = clock;
     }
 
-    /** Links the code to the item, replacing any earlier link of the same code. */
+    /** Links the code to the item, replacing any earlier link of the same code, and logs the link. */
     public void link(String code, UUID productId) {
         db.inTransaction(c -> {
             try (PreparedStatement s = c.prepareStatement("""
@@ -27,6 +29,8 @@ public final class BarcodeRepository {
                 s.setString(2, productId.toString());
                 s.executeUpdate();
             }
+            ChangeLog.record(c, Timestamps.now(clock), "barcode", code,
+                    ChangeLog.fields("code", code, "productId", productId.toString()));
             return null;
         });
     }
