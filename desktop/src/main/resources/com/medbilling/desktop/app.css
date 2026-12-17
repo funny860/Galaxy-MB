@@ -490,8 +490,30 @@
     -fx-spacing: 0.625em;
 }
 
+/* Large text on a 1366 px screen: a narrower side, so the bill keeps its columns. */
+.large-text .customer-sheet {
+    -fx-pref-width: 18.5em;
+    -fx-min-width: 18.5em;
+    -fx-max-width: 18.5em;
+}
+
+.large-text .customer-sheet .amount-due {
+    -fx-font-size: 2em;
+}
+
+/* Customer and prescription scroll when they run long; totals and Save stay put. */
+.customer-scroll, .customer-scroll > .viewport, .customer-scroll .scroll-pane-content {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
 .field-label {
     -fx-font-size: 0.8125em;
+}
+
+.phone-field {
+    -fx-pref-width: 8.25em;
 }
 
 .returning {
@@ -533,6 +555,23 @@
     -fx-text-fill: -mb-red;
 }
 
+/* Columns that must never be cut; Item takes the rest. 0 hides a column. */
+.bill-lines {
+    -mb-batch-width: 6.5em;
+    -mb-qty-width: 10.25em;
+    -mb-mrp-width: 6em;
+    -mb-discount-width: 5em;
+    -mb-amount-width: 6.5em;
+    -mb-remove-width: 3.75em;
+}
+
+/* Large text leaves no room for MRP beside the rest; it still prints on the bill and shows in search. */
+.large-text .bill-lines {
+    -mb-mrp-width: 0;
+    -mb-qty-width: 8.5em;
+    -mb-remove-width: 3em;
+}
+
 .bill-lines .table-row-cell {
     -fx-cell-size: 3.5em;
 }
@@ -554,20 +593,37 @@
 }
 
 .bill-lines .stepper .button, .bill-lines .line-discount, .bill-lines .line-remove {
-    -fx-min-height: 2.5em;
-    -fx-pref-height: 2.5em;
+    -fx-min-height: 2.75em;
+    -fx-pref-height: 2.75em;
 }
 
 .bill-lines .stepper .button {
-    -fx-min-width: 2.5em;
-    -fx-pref-width: 2.5em;
+    -fx-min-width: 2.75em;
+    -fx-pref-width: 2.75em;
 }
 
 .bill-lines .line-qty {
-    -fx-min-height: 2.5em;
+    -fx-min-height: 2.75em;
     -fx-pref-width: 3.5em;
     -fx-min-width: 3em;
     -fx-padding: 0 0.25em;
+}
+
+/* At 20px, 2.2em is already 44px: the floor for a finger, without the stepper crowding out the item. */
+.large-text .bill-lines .stepper .button, .large-text .bill-lines .line-remove {
+    -fx-min-width: 2.2em;
+    -fx-pref-width: 2.2em;
+}
+
+.large-text .bill-lines .stepper .button, .large-text .bill-lines .line-discount,
+.large-text .bill-lines .line-remove, .large-text .bill-lines .line-qty {
+    -fx-min-height: 2.2em;
+    -fx-pref-height: 2.2em;
+}
+
+.large-text .bill-lines .line-qty {
+    -fx-pref-width: 2.75em;
+    -fx-min-width: 2.75em;
 }
 
 .line-discount {
@@ -581,7 +637,7 @@
 }
 
 .line-remove {
-    -fx-min-width: 2.5em;
+    -fx-min-width: 2.75em;
     -fx-padding: 0;
 }
 
@@ -641,10 +697,15 @@
     -fx-padding: 1em;
 }
 
+/* Wide enough for a 48-character receipt line, with room for the scroll bar. */
 .bill-preview-sheet {
-    -fx-pref-width: 24em;
-    -fx-min-width: 24em;
-    -fx-max-width: 24em;
+    -fx-pref-width: 28em;
+    -fx-min-width: 28em;
+    -fx-max-width: 28em;
+}
+
+.bill-preview-sheet .receipt {
+    -fx-padding: 0.5em;
 }
 
 .receipt-scroll, .settings-scroll {
@@ -654,7 +715,7 @@
 
 .receipt-line {
     -fx-font-family: "Atkinson Hyperlegible Mono";
-    -fx-font-size: 0.8125em;
+    -fx-font-size: 0.78125em;
 }
 
 .settings-page {

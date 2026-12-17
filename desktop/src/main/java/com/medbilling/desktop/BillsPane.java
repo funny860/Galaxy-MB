@@ -82,9 +82,14 @@ public final class BillsPane extends BorderPane {
         exportRegisterButton.setOnAction(e -> chooseRegisterFile());
         Label registerTitle = new Label("Schedule H1 and X register");
         registerTitle.getStyleClass().add("semibold");
-        HBox register = new HBox(10, registerTitle, new Label("From"), registerFrom, new Label("to"), registerTo,
-                exportRegisterButton);
-        register.setAlignment(Pos.CENTER_LEFT);
+        Label from = new Label("From");
+        Label to = new Label("to");
+        from.setMinWidth(Region.USE_PREF_SIZE);
+        to.setMinWidth(Region.USE_PREF_SIZE);
+        exportRegisterButton.setMinWidth(Region.USE_PREF_SIZE);
+        HBox dates = new HBox(10, from, registerFrom, to, registerTo, exportRegisterButton);
+        dates.setAlignment(Pos.CENTER_LEFT);
+        VBox register = new VBox(6, registerTitle, dates);
         billsMessage.setId("billsMessage");
         billsMessage.setWrapText(true);
 

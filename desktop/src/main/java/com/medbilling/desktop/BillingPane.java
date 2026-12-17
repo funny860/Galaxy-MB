@@ -37,6 +37,7 @@ import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.Separator;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
@@ -238,6 +239,9 @@ public final class BillingPane extends BorderPane implements LineActions {
         discardButton.setId("discardButton");
         discardButton.getStyleClass().add("danger");
         discardButton.setOnAction(e -> discard(draft));
+        discountAllButton.setMinWidth(Region.USE_PREF_SIZE);   // the title gives way first
+        discardButton.setMinWidth(Region.USE_PREF_SIZE);
+        titles.setMinWidth(0);
         HBox header = new HBox(10, titles, spacer, discountAllButton, discardButton);
         header.setAlignment(Pos.CENTER_LEFT);
 
@@ -271,9 +275,9 @@ public final class BillingPane extends BorderPane implements LineActions {
         nameField.setOnAction(e -> submitName());
         VBox phoneBox = labelled("Phone", phoneField);
         VBox nameBox = labelled("Name", nameField);
-        HBox.setHgrow(phoneBox, Priority.ALWAYS);
+        phoneField.getStyleClass().add("phone-field");   // room for all ten digits; the name takes the rest
+        phoneBox.setMinWidth(Region.USE_PREF_SIZE);
         HBox.setHgrow(nameBox, Priority.ALWAYS);
-        phoneBox.setPrefWidth(1);
         nameBox.setPrefWidth(1);
         HBox customer = new HBox(8, phoneBox, nameBox);
 
@@ -305,7 +309,11 @@ public final class BillingPane extends BorderPane implements LineActions {
         totals.add(rule, 0, 4, 2, 1);
         Label collect = new Label("To collect");
         collect.getStyleClass().add("semibold");
-        totals.addRow(5, collect, totalLabel);
+        collect.setMinWidth(Region.USE_PREF_SIZE);
+        Region gap = new Region();
+        HBox.setHgrow(gap, Priority.ALWAYS);
+        HBox due = new HBox(8, collect, gap, totalLabel);   // outside the grid: its size sets no column width
+        due.setAlignment(Pos.CENTER_LEFT);
 
         saveButton.setId("saveButton");
         saveButton.getStyleClass().add("primary");
@@ -316,10 +324,14 @@ public final class BillingPane extends BorderPane implements LineActions {
         saveNoPrintButton.setMaxWidth(Double.MAX_VALUE);
         saveNoPrintButton.setOnAction(e -> save(false));
 
-        Region spacer = new Region();
-        VBox.setVgrow(spacer, Priority.ALWAYS);
-        VBox sheet = new VBox(10, customer, returningLabel, prescriptionPanel, spacer, totals, saveButton,
-                saveNoPrintButton);
+        VBox who = new VBox(10, customer, returningLabel, prescriptionPanel);
+        ScrollPane whoScroll = new ScrollPane(who);
+        whoScroll.getStyleClass().add("customer-scroll");
+        whoScroll.setFitToWidth(true);
+        whoScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        whoScroll.setMinHeight(0);
+        VBox.setVgrow(whoScroll, Priority.ALWAYS);
+        VBox sheet = new VBox(10, whoScroll, totals, due, saveButton, saveNoPrintButton);
         sheet.getStyleClass().addAll("sheet", "customer-sheet");
         return sheet;
     }

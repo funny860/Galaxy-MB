@@ -11,15 +11,23 @@ import com.medbilling.core.billing.BillDraft;
 import com.medbilling.core.settings.CounterRole;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javafx.geometry.Orientation;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.control.Labeled;
+import javafx.scene.control.ScrollBar;
 import javafx.scene.control.TableColumnBase;
 import javafx.scene.control.TableView;
+import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.testfx.framework.junit5.ApplicationTest;
+import org.testfx.util.WaitForAsyncUtils;
 
 class BillsPaneTest extends ApplicationTest {
     private final FakePrintGateway fake = new FakePrintGateway();
@@ -91,5 +99,37 @@ class BillsPaneTest extends ApplicationTest {
             pane.refresh();
         });
         assertThat(table.getColumns()).extracting(TableColumnBase::getText).doesNotContain("Counter");
+    }
+
+    /** Text under the node drawn shorter than it is, as "full -> drawn". */
+    private List<String> cutIn(String selector) {
+        WaitForAsyncUtils.waitForFxEvents();
+        List<String> cut = new ArrayList<>();
+        interact(() -> walk(lookup(selector).query(), cut));
+        return cut;
+    }
+
+    private static void walk(Node node, List<String> cut) {
+        if (!node.isVisible()) {
+            return;
+        }
+        if (node instanceof Labeled l && l.getText() != null && !l.getText().isEmpty()
+                && l.lookup(".text") instanceof Text drawn && !drawn.getText().equals(l.getText())) {
+            cut.add(l.getText() + " -> " + drawn.getText());
+        }
+        if (node instanceof Parent parent) {
+            parent.getChildrenUnmodifiable().forEach(child -> walk(child, cut));
+        }
+    }
+
+    @Test
+    void wideReceiptAndRegisterRowAreShownWhole() {
+        clickOn(lookup("#billsTable .table-row-cell").nth(0).queryAs(Node.class));
+        assertThat(lookup("#billPreview .label").queryAllAs(Label.class)).extracting(Label::getText)
+                .anyMatch(t -> t.length() == 48);
+        assertThat(cutIn("#billPreview")).isEmpty();
+        assertThat(lookup(".receipt-scroll .scroll-bar").queryAllAs(ScrollBar.class))
+                .noneMatch(bar -> bar.getOrientation() == Orientation.HORIZONTAL && bar.isVisible());
+        assertThat(cutIn(".bills-pane")).isEmpty();
     }
 }

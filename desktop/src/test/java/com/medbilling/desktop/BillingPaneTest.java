@@ -11,24 +11,35 @@ import com.medbilling.core.billing.Bill;
 import com.medbilling.core.billing.BillLine;
 import com.medbilling.core.catalog.Product;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import javafx.geometry.Bounds;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Control;
+import javafx.scene.control.Labeled;
+import javafx.scene.control.TableCell;
+import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
+import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
 import org.testfx.framework.junit5.ApplicationTest;
+import org.testfx.util.WaitForAsyncUtils;
 
 class BillingPaneTest extends ApplicationTest {
     private final FakePrintGateway fake = new FakePrintGateway();
     private MutableClock clock;
     private Services services;
     private BillingPane pane;
+    private Stage stage;
 
     @Override
     public void start(Stage stage) {
+        this.stage = stage;
         clock = new MutableClock(TestData.CLOCK);
         services = Services.create(TestData.seededDb(), clock, fake, Runnable::run);
         Theme.loadFonts();
@@ -264,5 +275,93 @@ class BillingPaneTest extends ApplicationTest {
         assertThat(lookup("#lines .scroll-bar:vertical").<Node>queryAll()).noneMatch(Node::isVisible);
         Node save = lookup("#saveButton").query();
         assertThat(save.localToScene(save.getBoundsInLocal()).getMaxY()).isLessThanOrEqualTo(768);
+    }
+
+    /** CEFIX 10 packs comes to \u20b91,090.00; DOLO 1 pack goes under it. */
+    private void addThousandRupeeLine() {
+        services.batches().addUnits(services.batches().findByShortCode("MB0000002").orElseThrow().id(), 100);
+        clickOn("#phoneField").type(KeyCode.ENTER);
+        write("cefix").type(KeyCode.ENTER).write("10").type(KeyCode.ENTER);
+        write("dolo").type(KeyCode.ENTER).type(KeyCode.ENTER);
+    }
+
+    /**
+     * Text and controls under the node that are cut: drawn shorter than their text ("full -> drawn"), running past
+     * the edge of their table cell ("full past edge"), or typed text wider than its box ("full doesn't fit").
+     * Item names and their second line may be cut; the Rx tag beside them may not.
+     */
+    private List<String> cutIn(String selector) {
+        WaitForAsyncUtils.waitForFxEvents();
+        List<String> cut = new ArrayList<>();
+        interact(() -> walk(lookup(selector).query(), null, false, cut));
+        return cut;
+    }
+
+    private static void walk(Node node, Bounds cell, boolean inItem, List<String> cut) {
+        if (!node.isVisible()) {
+            return;
+        }
+        if (node instanceof TableCell<?, ?> c && c.getTableColumn() != null) {
+            inItem = "Item".equals(c.getTableColumn().getText());
+            cell = c.localToScene(c.getLayoutBounds());
+        }
+        boolean checked = !inItem || node.getStyleClass().contains("rx-tag");
+        if (checked && node instanceof Labeled l && l.getText() != null && !l.getText().isEmpty()
+                && l.lookup(".text") instanceof Text drawn && !drawn.getText().equals(l.getText())) {
+            cut.add(l.getText() + " -> " + drawn.getText());
+        }
+        if (node instanceof TextInputControl field && !field.getText().isEmpty()) {
+            Text text = new Text(field.getText());
+            text.setFont(field.getFont());
+            double room = field.getWidth() - field.snappedLeftInset() - field.snappedRightInset();
+            if (text.getLayoutBounds().getWidth() > room + 0.5) {
+                cut.add(field.getText() + " doesn't fit");
+            }
+        }
+        if (checked && cell != null && node instanceof Control control && !(control instanceof TableCell)) {
+            Bounds own = control.localToScene(control.getLayoutBounds());
+            if (own.getMinX() < cell.getMinX() - 0.5 || own.getMaxX() > cell.getMaxX() + 0.5) {
+                cut.add((control instanceof Labeled l ? l.getText() : control.getStyleClass().toString())
+                        + " past edge");
+            }
+        }
+        if (node instanceof Parent parent) {
+            Bounds inCell = cell;
+            boolean item = inItem;
+            parent.getChildrenUnmodifiable().forEach(child -> walk(child, inCell, item, cut));
+        }
+    }
+
+    @Test
+    void amountsOverAThousandAreDrawnWhole() {
+        addThousandRupeeLine();
+        assertThat(lines()).hasSize(2);
+        assertThat(cutIn("#lines")).isEmpty();
+        assertThat(cutIn(".customer-sheet")).isEmpty();
+    }
+
+    @Test
+    void largeTextKeepsNumbersWholeAndSaveOnScreen() {
+        services.customers().remember("9848012345", "Ravi Kumar");
+        clickOn("#phoneField").write("9848012345").type(KeyCode.ENTER);
+        addThousandRupeeLine();
+        interact(() -> {
+            Theme.apply(stage.getScene(), true);
+            stage.setWidth(1226);   // beside the wider Large text rail on a 1366 x 768 screen
+        });
+        assertThat(cutIn("#lines")).isEmpty();
+        assertThat(cutIn(".customer-sheet")).isEmpty();
+        Node save = lookup("#saveNoPrintButton").query();
+        assertThat(save.localToScene(save.getBoundsInLocal()).getMaxY())
+                .isLessThanOrEqualTo(stage.getScene().getHeight());
+    }
+
+    @Test
+    void lineControlsAreFingerSized() {
+        addThousandRupeeLine();
+        List<Node> controls = new ArrayList<>(lookup("#lines .button").queryAll());
+        controls.addAll(lookup("#lines .line-qty").queryAll());
+        assertThat(controls).hasSizeGreaterThanOrEqualTo(10)
+                .allSatisfy(n -> assertThat(n.getLayoutBounds().getHeight()).isGreaterThanOrEqualTo(44));
     }
 }

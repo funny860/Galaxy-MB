@@ -12,6 +12,7 @@ import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 
 /** Patient and doctor details the register needs for Schedule H1 and X items. */
@@ -33,7 +34,9 @@ public final class PrescriptionPanel extends VBox {
 
         Label heading = new Label("Prescription");
         heading.getStyleClass().add("semibold");
+        heading.setMinWidth(Region.USE_PREF_SIZE);
         neededFor.getStyleClass().add("rx-tag");
+        neededFor.setWrapText(true);   // a long list of medicines goes onto more lines
         HBox top = new HBox(8, heading, neededFor);
         top.setAlignment(Pos.CENTER_LEFT);
 
@@ -134,6 +137,7 @@ public final class PrescriptionPanel extends VBox {
         Label label = new Label(text);
         label.getStyleClass().addAll("muted", "field-label");
         label.setLabelFor(field);
+        label.setWrapText(true);
         return new VBox(2, label, field);
     }
 }

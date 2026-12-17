@@ -23,6 +23,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
+import javafx.animation.PauseTransition;
 import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -77,6 +78,11 @@ public final class MedBillingApp extends Application implements CounterControl {
         statusTimer.play();
         showApp();
         stage.show();
+        if (getParameters().getRaw().contains("--smoke-test")) {   // used by the build to check the jar starts
+            PauseTransition pause = new PauseTransition(javafx.util.Duration.seconds(2));
+            pause.setOnFinished(e -> Platform.exit());
+            pause.play();
+        }
     }
 
     /** Builds the services and screens over the database and takes this counter's part in the shop. */
