@@ -194,4 +194,37 @@ class SyncTest {
         assertThat(CounterFinder.find(new InetSocketAddress(InetAddress.getLoopbackAddress(), server.discoveryPort()),
                 Duration.ofMillis(500))).containsExactly(new FoundMain("SAI MEDICALS", "127.0.0.1", server.port()));
     }
+
+    @Test
+    void theCopyIsMadeAJoinedCounterBeforeItReplacesThisPc() {
+        Path file = dir.resolve("copy.db");
+        try (Database copy = Database.open(file)) {
+            SettingsRepository s = new SettingsRepository(copy, CLOCK);
+            s.setCounter(1, CounterRole.MAIN);
+            s.put(SyncClient.SHOP_KEY, "OLDK-EYOL-DKEY-OLDK");
+            s.put("printer.receipt", "Main's printer");
+            s.put("shop.name", "My Shop");
+            new DraftBook(copy, new com.medbilling.core.catalog.ProductRepository(copy, CLOCK),
+                    new com.medbilling.core.stock.BatchRepository(copy, CLOCK), CLOCK).newDraft();
+        }
+        SyncClient.prepareCopy(file, CLOCK, 2, "10.0.0.5:47800", "ABCD-EFGH-JKLM-NPQR");
+        try (Database copy = Database.open(file)) {
+            SettingsRepository s = new SettingsRepository(copy, CLOCK);
+            assertThat(s.counterRole()).isEqualTo(CounterRole.JOINED);
+            assertThat(s.counterNumber()).isEqualTo(2);
+            assertThat(s.get(SyncClient.MAIN_ADDRESS, "")).isEqualTo("10.0.0.5:47800");
+            assertThat(s.get(SyncClient.SHOP_KEY, "")).isEqualTo("ABCD-EFGH-JKLM-NPQR");
+            assertThat(s.get("printer.receipt", "none")).isEqualTo("none");
+            assertThat(s.get("shop.name", "")).isEqualTo("My Shop");
+            String last = Long.toString(new ChangeLog(copy).lastSeq());
+            assertThat(s.get(SyncClient.PULLED_SEQ, "")).isEqualTo(last);
+            assertThat(s.get(SyncClient.PUSHED_SEQ, "")).isEqualTo(last);
+            int drafts = copy.<Integer>query(c -> {
+                try (var st = c.createStatement(); var rs = st.executeQuery("SELECT COUNT(*) FROM drafts")) {
+                    return rs.getInt(1);
+                }
+            });
+            assertThat(drafts).isZero();
+        }
+    }
 }

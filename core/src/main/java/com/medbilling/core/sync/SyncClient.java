@@ -84,12 +84,27 @@ public final class SyncClient {
             Path file = Files.createTempFile("medbilling-join", ".db");
             try {
                 Files.write(file, copy);
-                db.restoreFrom(file);
+                prepareCopy(file, clock, number, at, keyText);
+                db.restoreFrom(file);   // the only change to this PC: a power cut leaves it as it was, or joined
             } finally {
                 Files.deleteIfExists(file);
             }
-            SettingsRepository settings = new SettingsRepository(db, clock);
-            db.inTransaction(c -> {
+            return number;
+        } catch (NotReachable e) {
+            throw new SyncException("No main counter at " + at);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /**
+     * Turns the main counter's copy, in its file, into this counter: no open bills, none of the main's printer,
+     * display, counter or sync settings, and this counter's number, role, main address, key and log position.
+     */
+    static void prepareCopy(Path file, Clock clock, int number, String mainAddress, String keyText) {
+        try (Database copy = Database.open(file)) {
+            SettingsRepository settings = new SettingsRepository(copy, clock);
+            copy.inTransaction(c -> {
                 try (PreparedStatement s = c.prepareStatement("DELETE FROM draft_lines")) {
                     s.executeUpdate();
                 }
@@ -101,19 +116,14 @@ public final class SyncClient {
                     s.executeUpdate();
                 }
                 settings.setCounter(number, CounterRole.JOINED);
-                settings.put(MAIN_ADDRESS, at);
+                settings.put(MAIN_ADDRESS, mainAddress);
                 settings.put(SHOP_KEY, keyText);
-                String last = Long.toString(new ChangeLog(db).lastSeq());
+                String last = Long.toString(new ChangeLog(copy).lastSeq());
                 settings.put(PULLED_SEQ, last);
                 settings.put(PUSHED_SEQ, last);
                 settings.put(LAST_CONTACT, Timestamps.format(Timestamps.now(clock)));
                 return null;
             });
-            return number;
-        } catch (NotReachable e) {
-            throw new SyncException("No main counter at " + at);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         }
     }
 
