@@ -27,6 +27,8 @@ billed from a scan alone; everything else needs the approach below.
 - **Sync.** The owner can see the data from anywhere and update it at any time.
 - **Devices.** Handheld scanners, cameras (QR codes and pictures), and a phone
   that can recognise strips and tablets.
+- **More than one counter** in the same shop, billing at the same time.
+- **Excel invoice files** at stock-in, not only CSV.
 
 ## How pharmacists bill today (observed)
 
@@ -64,19 +66,23 @@ screen, so it comes first.
 - A returning customer is recognised from the phone number alone.
 - Discounts apply themselves from each item's setting and can be changed per line.
 - Several customers can be served at once, each on their own open bill.
-- Stock arrives from the distributor's invoice file, not by typing.
+- Stock arrives from the distributor's invoice file (CSV or Excel), not by typing.
+- A shop can run several counters (up to 9) billing at once from the same stock,
+  and each one keeps billing if the shop's network or the main PC goes down.
 - Shops that want them can print stickers at stock-in for packs without a usable
   code. This is the shop's choice: it is off unless a label printer is set.
 - Schedule H1/X register is kept automatically.
-- Works with no internet, ever. Nothing in part 1 makes a network call.
+- Works with no internet, ever. Nothing in part 1 goes to the internet; counters
+  talk only to each other, over the shop's own network.
 - Looks and feels like a well-made modern app. Every action has a visible button
   that works with a mouse or a touch screen; keys are shortcuts, never the only way.
 
 ### Non-goals (for part 1)
 
-Sync, cameras, phones (parts 2–3). Customer returns of part of a bill, purchase
-returns to distributors, accounting/ledgers, credit customers, multiple counters,
-Excel (.xlsx) invoice files (save as CSV instead), reading handwritten prescriptions.
+Sync to the cloud, cameras, phones (parts 2–3). Customer returns of part of a
+bill, purchase returns to distributors, accounting/ledgers, credit customers,
+reading handwritten prescriptions, and moving the main-counter role to another PC
+(done by hand for now, if the main PC is replaced).
 
 Worth adding next, because the bill now starts from the phone: **repeat a
 customer's last bill** for regular (chronic) medicines, with one key press.
@@ -84,6 +90,7 @@ customer's last bill** for regular (chronic) medicines, with one key press.
 ### Anti-goals (it fails if…)
 
 - a printer problem stops a bill from being saved;
+- a network problem between counters stops any counter from billing;
 - expired stock can be billed;
 - an H1/X drug can be billed without the register details;
 - a bill's money doesn't add up exactly (amounts are whole paise, never floating point).
@@ -170,8 +177,13 @@ one waits.
 
 ### Stock-in
 
-The distributor's CSV is dropped onto the screen (or picked with "Choose file"),
-with the distributor name, invoice number and date.
+The distributor's file is dropped onto the screen (or picked with "Choose file"),
+with the distributor name, invoice number and date. CSV and Excel (.xlsx, and the
+older .xls) are both read. In an Excel file the first sheet that has a header row
+is used, so a summary sheet in front is fine; dates typed as real Excel dates,
+percentages formatted as %, and numbers worked out by formulas are all read as
+the shop sees them on screen. A password-protected Excel file is refused with a
+message to save a copy without the password.
 The header row is found automatically (junk rows above it are fine) by matching
 column names. Every row is checked; any error blocks the whole import and is shown
 with its row number. Every row shows the item's default discount: items not seen
@@ -195,8 +207,8 @@ prints on its own, and shops without a label printer never see the button.
 | Batch choice | Earliest expiry first; spill into the next batch when one runs out; units already on this bill or on any other open bill count as used |
 | Expiry | A batch marked 08/27 can be sold until 31 Aug 2027. Expired stock is never billed. |
 | Register | H1 and X need patient name, doctor name and doctor address; X also needs patient address. H, H1, X are shown as Rx items. |
-| Bill numbers | `26-27/000001`: financial year (April–March) and a sequence restarting each year. Given when a bill is saved, never to an open bill. Numbers are never reused; a cancelled bill keeps its number. |
-| Stock | Kept in loose units (tablets), shown as packs where it divides evenly (`2x10`) |
+| Bill numbers | `26-27/000001`: financial year (April–March) and a sequence restarting each year. Given when a bill is saved, never to an open bill. Numbers are never reused; a cancelled bill keeps its number. Each extra counter has its own series: counter 2 writes `26-27/C2-000001` (GST allows a separate series per counter). |
+| Stock | Kept in loose units (tablets), shown as packs where it divides evenly (`2x10`). A counter never sells more than it knows is in stock, but two counters cut off from each other can both sell the last strip; both bills stand, and stock shows below zero until the next stock-in. |
 
 ### After a bill is saved
 
@@ -207,16 +219,47 @@ inspector or to print).
 
 ### Settings, printing, backups
 
-- Shop profile: name, address, phone, GSTIN, drug licence numbers, receipt printer,
-  receipt width (58 mm = 32 characters, 80 mm = 48), label printer (left empty by
-  shops that don't use stickers), how long an untouched open bill is kept
-  (default 60 minutes; 0 = until saved or discarded), and text size (Normal or
-  Large, for a screen across the counter or older eyes).
+- Shop-wide (set on the main counter, copied to the others): name, address,
+  phone, GSTIN, drug licence numbers, and how long an untouched open bill is kept
+  (default 60 minutes; 0 = until saved or discarded).
+- Per counter: receipt printer, receipt width (58 mm = 32 characters, 80 mm = 48),
+  label printer (left empty by shops that don't use stickers), and text size
+  (Normal or Large, for a screen across the counter or older eyes).
 - Receipts go to an ESC/POS thermal printer as raw text ("Rs." not "₹": most
   thermal printers can't print ₹). Stickers are 50 × 25 mm labels with a Code 128
   barcode, product name, batch, expiry and MRP.
 - All data is one SQLite file in the shop PC's app-data folder. A copy is saved to
-  a backups folder at start and exit, one per day, last 30 kept.
+  a backups folder at start and exit, one per day, last 30 kept. Every counter
+  backs up its own copy.
+
+### More than one counter
+
+A shop with two or three billing PCs runs one copy of the app on each.
+
+- **Main counter:** one PC is the main counter; a shop with one PC has only that.
+  In Settings › Counters it turns on "Let other counters join", which shows a shop
+  key of 16 letters and digits (like a Wi-Fi password).
+- **Joining:** on a new PC, "Join a main counter" lists the main counters found on
+  the shop's network (or takes the main PC's address typed in), asks for the shop
+  key, copies the main counter's data, and makes the PC counter 2, 3, and so on.
+  A PC that already has saved bills can't join, so no bills are ever overwritten.
+- **Every counter keeps a full copy** of the shop's items, stock, customers and
+  bills, and keeps billing from it when the network or the main PC is down. When
+  they can reach each other again the counters catch up within seconds. Bills
+  that haven't reached the main counter yet are counted on screen.
+- **Who does what:** any counter bills, cancels bills, adds customers and links
+  barcodes. Stock-in and shop details are done on the main counter only, so items
+  and sticker codes never clash. Printers and text size are set on each counter.
+- **Stock between counters:** a bill saved on any counter takes its stock off
+  everywhere once it arrives. Open bills hold stock only on their own counter.
+- **When two counters change the same thing** (a customer's name, a barcode link),
+  the later change wins on every counter.
+- **Privacy:** everything sent between counters is encrypted with the shop key, so
+  a phone or PC on the shop Wi-Fi without the key can't read patient details or
+  send fake bills.
+- **Status:** the foot of each counter's rail shows which counter it is and whether
+  it is in sync, e.g. "Counter 2 · In sync" or "Main counter not reachable since
+  10:40 am. Billing continues. 3 bills to send."
 
 ### Look and feel
 
@@ -252,9 +295,15 @@ sometimes with a touch screen.
 - Java 21, Maven, two modules: `core` (rules, storage, printing — no UI) and
   `desktop` (JavaFX 21 screens). The repository was already set up for Java.
 - SQLite for the local file; JUnit, AssertJ and TestFX for tests; ZXing for
-  barcodes; Commons CSV for invoices.
-- IDs are UUIDs and bills store a copy of what was sold, so part 2 can sync rows
-  without renumbering.
+  barcodes; Commons CSV and Apache POI for invoices.
+- IDs are UUIDs and bills store a copy of what was sold, so counters (and later
+  the cloud, in part 2) can share rows without renumbering.
+- Counters share a change log: every saved bill, cancellation, stock-in, item,
+  customer, barcode link and shop setting is also written as a change, and the
+  counters swap changes with the main counter every few seconds over HTTP on port
+  47800, each message sealed with AES-GCM using a key made from the shop key.
+  Counters find the main counter with a broadcast on UDP port 47801. All of this is
+  in the JDK; Gson writes the changes as JSON.
 - Windows is the target shop PC; CI builds a Windows app folder with `jpackage`.
 
 ## Approaches considered
@@ -265,11 +314,19 @@ sometimes with a touch screen.
 | Local web server + browser screen | Phones on the Wi-Fi could open the same screen; but browsers won't use the camera over plain Wi-Fi addresses and printing is clumsier | Revisit for part 3's phone link |
 | Cloud web app with offline cache | One codebase everywhere; offline becomes the hard part, against the main requirement | Rejected |
 
+For more than one counter:
+
+| Approach | Trade-off | Verdict |
+|---|---|---|
+| **Every counter keeps a full copy and swaps changes through the main counter** (chosen) | Billing never waits on the network; the cost is a change log, and the rare case of two cut-off counters selling the same last strip | Fits "offline first" |
+| Only the main counter holds data; the others are screens over the network | One stock figure, simpler; but when the main PC or the Wi-Fi is down, every other counter stops billing | Rejected: against the main requirement |
+| One database file in a shared Windows folder | No sync code; but SQLite over Windows file sharing can corrupt the file | Rejected |
+
 ## Parts 2 and 3 (outline only; each gets its own design)
 
-- **Sync:** the counter stays the authority for stock and bills (append-only, pushed
-  when online). Item and price edits made remotely flow down; latest edit wins.
-  Sticker codes will need a per-counter prefix once there are several counters.
+- **Sync:** the main counter pushes the same change log the counters already swap
+  to a cloud service when online, and takes in item and price edits made remotely;
+  latest edit wins.
 - **Cameras and phone:** start with a short trial to measure how well photos of
   strips can be read. A recognised medicine is only ever a suggestion the
   pharmacist confirms, because a wrong match is a patient-safety problem. Loose
