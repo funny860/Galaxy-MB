@@ -1,7 +1,11 @@
 package com.medbilling.core.stockin;
 
 import java.io.IOException;
-import java.io.Reader;
+import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +28,7 @@ import org.apache.poi.ss.usermodel.WorkbookFactory;
 public final class InvoiceFiles {
     static final String WRONG_KIND = "Choose a CSV or Excel file (.csv, .xlsx or .xls)";
     static final String NOT_EXCEL = "This file could not be read as an Excel file";
+    static final String NOT_CSV = "This file could not be read as a CSV file";
     static final String PASSWORD = "This Excel file has a password. Save a copy without the password and try again.";
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -33,16 +38,34 @@ public final class InvoiceFiles {
     public static ParsedInvoice read(Path file) {
         String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
         if (name.endsWith(".csv")) {
-            try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-                return InvoiceParser.parseCsv(reader);
+            String text;
+            try {
+                text = decode(Files.readAllBytes(file));
             } catch (IOException e) {
                 return ParsedInvoice.error("This file could not be read: " + e.getMessage());
+            }
+            try {
+                return InvoiceParser.parseCsv(new StringReader(text));
+            } catch (RuntimeException e) {   // e.g. a quote that never closes
+                return ParsedInvoice.error(NOT_CSV);
             }
         }
         if (name.endsWith(".xlsx") || name.endsWith(".xls")) {
             return readExcel(file);
         }
         return ParsedInvoice.error(WRONG_KIND);
+    }
+
+    /** UTF-8 when the bytes are UTF-8; otherwise Windows' own encoding, which Excel uses to save CSV files. */
+    private static String decode(byte[] bytes) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException e) {
+            return new String(bytes, Charset.forName("windows-1252"));
+        }
     }
 
     private static ParsedInvoice readExcel(Path file) {

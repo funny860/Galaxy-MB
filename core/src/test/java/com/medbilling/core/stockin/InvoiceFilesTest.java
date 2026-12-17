@@ -51,6 +51,23 @@ class InvoiceFilesTest {
                 .extracting(RowError::display).containsExactly("This file could not be read as an Excel file");
     }
 
+    @Test
+    void csvSavedByExcelOnWindowsReads() throws Exception {   // ANSI (windows-1252), not UTF-8
+        String csv = "Item Name,Batch,Exp,Qty,MRP,GST %\nDOLO 650 \u2013 TAB,DL1,08/27,10,30.20,5\n";
+        Path file = Files.write(dir.resolve("ansi.csv"), csv.getBytes(java.nio.charset.Charset.forName("windows-1252")));
+        ParsedInvoice p = InvoiceFiles.read(file);
+        assertThat(p.errors()).isEmpty();
+        assertThat(p.rows()).extracting(InvoiceRow::name).containsExactly("DOLO 650 \u2013 TAB");
+    }
+
+    @Test
+    void brokenCsvSaysSoInsteadOfFailingQuietly() throws Exception {
+        Path file = Files.writeString(dir.resolve("broken.csv"),
+                "Item Name,Batch,Exp,Qty,MRP,GST %\n\"DOLO 650 TAB,DL1,08/27,10,30.20,5\n");
+        assertThat(InvoiceFiles.read(file).errors()).extracting(RowError::display)
+                .containsExactly("This file could not be read as a CSV file");
+    }
+
     /** A Summary sheet in front, then the items with expiry as a real date, GST as %, rate by formula. */
     private static Workbook sameWorkbook(Workbook wb) {
         row(wb.createSheet("Summary"), 0, "Invoice total 1,234.00");
