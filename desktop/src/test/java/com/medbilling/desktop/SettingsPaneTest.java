@@ -3,6 +3,7 @@ package com.medbilling.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.medbilling.core.TestData;
+import com.medbilling.core.settings.CounterRole;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import javafx.scene.Scene;
@@ -67,5 +68,24 @@ class SettingsPaneTest extends ApplicationTest {
     void countersAreSetHereToo() {
         assertThat(lookup("#allowJoinToggle").tryQuery()).isPresent();
         assertThat(lookup("#joinButton").tryQuery()).isPresent();
+    }
+
+    @Test
+    void shopDetailsAreReadOnlyOnAJoinedCounter() {
+        interact(() -> {
+            services.settings().setCounter(2, CounterRole.JOINED);
+            stage.getScene().setRoot(new SettingsPane(services, control, findAt));
+        });
+        assertThat(lookup("#shopName").query().isDisabled()).isTrue();
+        assertThat(lookup("#draftExpiryMinutes").query().isDisabled()).isTrue();
+        assertThat(lookup("#shopDetailsNote").queryLabeled().getText())
+                .isEqualTo("Shop details are changed on the main counter.");
+        long before = services.changes().lastSeq();
+        services.settings().put("shop.name", "SAI MEDICALS");      // arrives from the main counter meanwhile
+        clickOn("#largeText");
+        clickOn("#saveSettingsButton");
+        assertThat(services.settings().largeText()).isTrue();
+        assertThat(services.settings().load().name()).isEqualTo("SAI MEDICALS");
+        assertThat(services.changes().lastSeq()).isEqualTo(before + 1);   // only the name that arrived
     }
 }

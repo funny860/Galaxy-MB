@@ -368,7 +368,20 @@
 }
 
 .counter-cell {
-    -fx-padding: 0.75em 1em;
+    -fx-text-fill: -mb-muted;
+}
+
+.bills-table .table-row-cell {
+    -fx-cell-size: 2.75em;
+}
+
+.bills-table .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.5em;
+}
+
+.bills-table .money {
+    -fx-alignment: center-left;
 }
 
 /* Icons */

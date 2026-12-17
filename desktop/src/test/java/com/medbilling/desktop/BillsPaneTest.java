@@ -8,11 +8,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.medbilling.core.TestData;
 import com.medbilling.core.billing.Bill;
 import com.medbilling.core.billing.BillDraft;
+import com.medbilling.core.settings.CounterRole;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
+import javafx.scene.control.TableColumnBase;
 import javafx.scene.control.TableView;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
@@ -72,5 +74,22 @@ class BillsPaneTest extends ApplicationTest {
         interact(() -> pane.exportRegister(out, TODAY, TODAY));
         assertThat(Files.readString(out)).startsWith("Date,Bill No,Drug,Batch,Quantity,Schedule");
         assertThat(lookup("#billsMessage").queryLabeled().getText()).isEqualTo("Saved register to register.csv");
+    }
+
+    @Test
+    void counterColumnShowsWhereEachBillWasMade() {
+        TableView<Bill> table = lookup("#billsTable").queryTableView();
+        assertThat(table.getColumns()).extracting(TableColumnBase::getText).doesNotContain("Counter");
+        interact(() -> {
+            services.settings().setCounter(1, CounterRole.MAIN);
+            pane.refresh();
+        });
+        assertThat(table.getColumns()).extracting(TableColumnBase::getText).contains("Counter");
+        assertThat(lookup("#billsTable .counter-cell").queryLabeled().getText()).isEqualTo("Main");
+        interact(() -> {
+            services.settings().setCounter(1, CounterRole.STANDALONE);
+            pane.refresh();
+        });
+        assertThat(table.getColumns()).extracting(TableColumnBase::getText).doesNotContain("Counter");
     }
 }

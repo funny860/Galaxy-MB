@@ -5,6 +5,7 @@ import com.medbilling.core.catalog.Product;
 import com.medbilling.core.catalog.Schedule;
 import com.medbilling.core.money.Percent;
 import com.medbilling.core.print.StickerJob;
+import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.Expiry;
 import com.medbilling.core.stockin.InvoiceFiles;
@@ -78,6 +79,20 @@ public final class StockInPane extends BorderPane {
     public StockInPane(Services services) {
         this.services = services;
         getStyleClass().add("stock-in-pane");
+        if (services.settings().counterRole() == CounterRole.JOINED) {
+            Label title = new Label("Stock in");
+            title.getStyleClass().add("title");
+            Label mainOnly = new Label(
+                    "Stock-in is done on the main counter. New stock reaches this counter within seconds.");
+            mainOnly.setId("stockInMainOnly");
+            mainOnly.getStyleClass().add("hint");
+            mainOnly.setWrapText(true);
+            mainOnly.setMaxWidth(Double.MAX_VALUE);
+            VBox sheet = new VBox(12, title, mainOnly);
+            sheet.getStyleClass().add("sheet");
+            setTop(sheet);
+            return;
+        }
 
         distributorField.setId("distributorField");
         distributorField.setPromptText("e.g. ABC Pharma");

@@ -8,10 +8,7 @@ import com.medbilling.core.sync.SyncServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Locale;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.geometry.Pos;
@@ -38,9 +35,6 @@ import org.kordamp.ikonli.feather.Feather;
  * and who joined; a joined counter shows its number and takes a new address or key.
  */
 public final class CountersPane extends VBox {
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
-    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMM, ", Locale.ENGLISH);
-
     private final Services services;
     private final CounterControl control;
     private final InetSocketAddress findAt;
@@ -223,15 +217,9 @@ public final class CountersPane extends VBox {
         LocalDate today = LocalDate.now(services.clock());
         List<String> lines = control.counters().stream()
                 .map(c -> "Counter " + c.number() + " · " + c.name() + " · "
-                        + (c.lastSeen() == null ? "not seen yet" : "last seen " + when(c.lastSeen(), today)))
+                        + (c.lastSeen() == null ? "not seen yet" : "last seen " + StatusText.when(c.lastSeen(), today)))
                 .toList();
         countersList.getItems().setAll(lines);
-    }
-
-    /** {@code 2:00 pm} today, {@code 16 Dec, 6:05 pm} on another day. */
-    static String when(LocalDateTime time, LocalDate today) {
-        String clock = TIME.format(time).toLowerCase(Locale.ENGLISH);
-        return time.toLocalDate().equals(today) ? clock : DAY.format(time) + clock;
     }
 
     private void openJoin() {

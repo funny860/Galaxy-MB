@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.medbilling.core.TestData;
 import com.medbilling.core.print.StickerJob;
+import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.ShopProfile;
 import java.io.OutputStream;
 import java.nio.file.Files;
@@ -31,12 +32,14 @@ class StockInPaneTest extends ApplicationTest {
     private final FakePrintGateway fake = new FakePrintGateway();
     private Services services;
     private StockInPane pane;
+    private Stage stage;
 
     @TempDir
     Path dir;
 
     @Override
     public void start(Stage stage) {
+        this.stage = stage;
         services = Services.create(TestData.seededDb(), TestData.CLOCK, fake, Runnable::run);
         Theme.loadFonts();
         pane = new StockInPane(services);
@@ -144,5 +147,16 @@ class StockInPaneTest extends ApplicationTest {
         assertThat(newmox.genericName()).isEqualTo("Amoxicillin");
         assertThat(newmox.schedule()).isEqualTo(com.medbilling.core.catalog.Schedule.H);
         assertThat(newmox.defaultDiscountBasisPoints()).isEqualTo(1250);
+    }
+
+    @Test
+    void joinedCounterSendsStockInToTheMainCounter() {
+        interact(() -> {
+            services.settings().setCounter(2, CounterRole.JOINED);
+            stage.getScene().setRoot(new StockInPane(services));
+        });
+        assertThat(lookup("#stockInMainOnly").queryLabeled().getText())
+                .isEqualTo("Stock-in is done on the main counter. New stock reaches this counter within seconds.");
+        assertThat(lookup("#importButton").tryQuery()).isEmpty();
     }
 }

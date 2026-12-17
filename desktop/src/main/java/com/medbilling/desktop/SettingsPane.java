@@ -1,6 +1,7 @@
 package com.medbilling.desktop;
 
 import com.medbilling.core.print.PrinterOutput;
+import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
 import java.net.InetSocketAddress;
@@ -37,6 +38,7 @@ public final class SettingsPane extends BorderPane {
     private final CheckBox largeText = new CheckBox("Large text (for a screen across the counter)");
     private final Button saveSettingsButton = new Button("Save settings");
     private final Label settingsMessage = new Label();
+    private final boolean joined;
 
     public SettingsPane(Services services, CounterControl control, InetSocketAddress findAt) {
         this.services = services;
@@ -63,17 +65,33 @@ public final class SettingsPane extends BorderPane {
         settingsMessage.setId("settingsMessage");
         settingsMessage.setWrapText(true);
 
+        joined = services.settings().counterRole() == CounterRole.JOINED;
         VBox shop = group("Shop", "Printed at the top of every receipt.",
                 row("Shop name", shopName), row("Address", shopAddress), row("Phone", shopPhone),
                 row("GSTIN", shopGstin), row("Drug licence numbers", shopDl));
+        VBox billing = group("Billing", null,
+                row("Remove unsaved open bills after (minutes, 0 = never)", draftExpiryMinutes));
+        if (joined) {                       // shop details come from the main counter
+            Label note = new Label("Shop details are changed on the main counter.");
+            note.setId("shopDetailsNote");
+            note.getStyleClass().add("hint");
+            note.setWrapText(true);
+            note.setMaxWidth(Double.MAX_VALUE);
+            shop.getChildren().add(2, note);
+            Label billingNote = new Label("Set on the main counter.");
+            billingNote.getStyleClass().add("muted");
+            billing.getChildren().add(1, billingNote);
+            for (TextField f : List.of(shopName, shopAddress, shopPhone, shopGstin, shopDl, draftExpiryMinutes)) {
+                f.setDisable(true);
+            }
+        }
         VBox left = new VBox(16, shop, group("Counters", null, new CountersPane(services, control, findAt)));
         VBox others = new VBox(16,
                 group("Printers", null,
                         row("Receipt printer", receiptPrinter),
                         row("Receipt width (characters)", receiptWidth),
                         row("Label printer for stickers", labelPrinter)),
-                group("Billing", null,
-                        row("Remove unsaved open bills after (minutes, 0 = never)", draftExpiryMinutes)),
+                billing,
                 group("Display", null, largeText));
         GridPane columns = new GridPane();
         columns.setHgap(16);
@@ -119,6 +137,15 @@ public final class SettingsPane extends BorderPane {
 
     private void save() {
         SettingsRepository settings = services.settings();
+        if (joined) {
+            // keep whatever shop details are stored now (they may just have arrived) with this counter's printers
+            ShopProfile now = settings.load();
+            settings.save(new ShopProfile(now.name(), now.addressLine(), now.phone(), now.gstin(), now.drugLicence(),
+                    comboText(receiptPrinter), receiptWidth.getValue() == null ? 48 : receiptWidth.getValue(),
+                    comboText(labelPrinter)));
+            saveDisplay(settings);
+            return;
+        }
         int minutes;
         try {
             minutes = Integer.parseInt(draftExpiryMinutes.getText().strip());
@@ -136,6 +163,10 @@ public final class SettingsPane extends BorderPane {
                 shopPhone.getText().strip(), shopGstin.getText().strip(), shopDl.getText().strip(),
                 comboText(receiptPrinter), receiptWidth.getValue() == null ? 48 : receiptWidth.getValue(),
                 comboText(labelPrinter)));
+        saveDisplay(settings);
+    }
+
+    private void saveDisplay(SettingsRepository settings) {
         settings.setLargeText(largeText.isSelected());
         if (getScene() != null) {
             Theme.apply(getScene(), largeText.isSelected());

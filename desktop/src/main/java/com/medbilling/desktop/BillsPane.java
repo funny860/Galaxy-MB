@@ -1,8 +1,10 @@
 package com.medbilling.desktop;
 
 import com.medbilling.core.billing.Bill;
+import com.medbilling.core.billing.BillNumbers;
 import com.medbilling.core.print.ReceiptFormatter;
 import com.medbilling.core.register.ScheduleRegister;
+import com.medbilling.core.settings.CounterRole;
 import java.io.IOException;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +52,8 @@ public final class BillsPane extends BorderPane {
     private final Button exportRegisterButton = new Button("Export register");
     private final Label billsMessage = new Label();
     private final Label placeholder = new Label();
+
+    private final TableColumn<Bill, String> counterColumn = new TableColumn<>("Counter");
 
     public BillsPane(Services services) {
         this.services = services;
@@ -111,11 +115,22 @@ public final class BillsPane extends BorderPane {
         setCenter(body);
 
         billsTable.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> showSelected());
+        sceneProperty().addListener((o, old, scene) -> {   // shown again: bills from other counters may have come
+            if (scene != null) {
+                refresh();
+            }
+        });
         refresh();
     }
 
-    /** Reloads the chosen day's bills. */
+    /** Reloads the chosen day's bills, with a Counter column when the shop has more than one counter. */
     public void refresh() {
+        boolean counters = services.settings().counterRole() != CounterRole.STANDALONE;
+        if (counters && !billsTable.getColumns().contains(counterColumn)) {
+            billsTable.getColumns().add(1, counterColumn);
+        } else if (!counters) {
+            billsTable.getColumns().remove(counterColumn);
+        }
         Bill selected = billsTable.getSelectionModel().getSelectedItem();
         LocalDate day = billsDate.getValue() == null ? LocalDate.now(services.clock()) : billsDate.getValue();
         placeholder.setText("No bills on " + day.format(DAY));
@@ -139,6 +154,7 @@ public final class BillsPane extends BorderPane {
 
     private void buildTable() {
         billsTable.setId("billsTable");
+        billsTable.getStyleClass().add("bills-table");
         billsTable.setPlaceholder(placeholder);
         placeholder.getStyleClass().add("muted");
         billsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
@@ -180,10 +196,27 @@ public final class BillsPane extends BorderPane {
                 text("Customer", b -> (b.customerName() + " " + b.customerPhone()).strip()),
                 text("Items", b -> Integer.toString(b.lines().size())),
                 total, status));
+        counterColumn.setCellValueFactory(c -> {
+            int counter = BillNumbers.counterOf(c.getValue().billNo());
+            return new ReadOnlyStringWrapper(counter == 1 ? "Main" : Integer.toString(counter));
+        });
+        counterColumn.setCellFactory(col -> new TableCell<>() {
+            @Override
+            protected void updateItem(String text, boolean empty) {
+                super.updateItem(text, empty);
+                setText(empty ? null : text);
+                getStyleClass().remove("counter-cell");
+                if (!empty && text != null) {
+                    getStyleClass().add("counter-cell");
+                }
+            }
+        });
         for (TableColumn<Bill, ?> c : billsTable.getColumns()) {
             c.setSortable(false);
             c.setReorderable(false);
         }
+        counterColumn.setSortable(false);
+        counterColumn.setReorderable(false);
     }
 
     private TableColumn<Bill, String> text(String title, Function<Bill, String> value) {

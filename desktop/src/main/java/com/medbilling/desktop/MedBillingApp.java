@@ -15,14 +15,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
+import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.Scene;
@@ -34,7 +35,6 @@ import org.kordamp.ikonli.feather.Feather;
 public final class MedBillingApp extends Application implements CounterControl {
     /** Where counters ask for the main counter: everyone on the shop network. */
     static final InetSocketAddress FIND_AT = new InetSocketAddress("255.255.255.255", SyncServer.DISCOVERY_PORT);
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
 
     private Stage stage;
     private Database db;
@@ -42,7 +42,11 @@ public final class MedBillingApp extends Application implements CounterControl {
     private Clock clock;
     private ExecutorService background;
     private PrintGateway printing;
-    private String backupStatus;
+    private LocalDateTime lastBackup;
+    private String backupProblem;
+    private volatile SyncStatus lastSync;
+    private final Timeline statusTimer = new Timeline(new KeyFrame(javafx.util.Duration.seconds(30),
+            e -> showStatus()));
     private Services services;
     private MainView view;
     private SyncServer server;
@@ -59,7 +63,7 @@ public final class MedBillingApp extends Application implements CounterControl {
         }
         clock = Clock.systemDefaultZone();
         db = Database.open(dataDir.resolve("medbilling.db"));
-        backupStatus = backUp();
+        backUp();
         background = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "medbilling-background");
             t.setDaemon(true);
@@ -69,6 +73,8 @@ public final class MedBillingApp extends Application implements CounterControl {
         Theme.loadFonts();
         stage.setMinWidth(1024);
         stage.setMinHeight(700);
+        statusTimer.setCycleCount(Animation.INDEFINITE);
+        statusTimer.play();
         showApp();
         stage.show();
     }
@@ -76,9 +82,9 @@ public final class MedBillingApp extends Application implements CounterControl {
     /** Builds the services and screens over the database and takes this counter's part in the shop. */
     private void showApp() {
         stopSyncLoop();
+        lastSync = null;
         services = Services.create(db, clock, printing, background);
         view = buildMainView(services, this, FIND_AT);
-        view.setStatus(backupStatus);
         if (stage.getScene() == null) {
             stage.setScene(new Scene(view, 1366, 768));
         } else {
@@ -92,12 +98,24 @@ public final class MedBillingApp extends Application implements CounterControl {
                     startMain();
                 } catch (IOException e) {
                     view.setStatus("Could not open port " + SyncServer.HTTP_PORT + ": " + e.getMessage());
+                    return;
                 }
             }
             case JOINED -> startSyncLoop();
             case STANDALONE -> {
             }
         }
+        showStatus();
+    }
+
+    /** Puts this counter's state, and any backup problem, at the foot of the rail. */
+    private void showStatus() {
+        if (view == null) {
+            return;
+        }
+        String text = StatusText.of(services.settings().counterRole(), services.settings().counterNumber(),
+                counters().size(), lastSync, lastBackup, LocalDate.now(clock));
+        view.setStatus(backupProblem == null ? text : text + "\n" + backupProblem);
     }
 
     @Override
@@ -108,6 +126,7 @@ public final class MedBillingApp extends Application implements CounterControl {
         SyncServer started = new SyncServer(db, services.applier(), services.changes(), services.settings(), clock);
         started.start(SyncServer.HTTP_PORT, SyncServer.DISCOVERY_PORT);
         server = started;
+        Platform.runLater(this::showStatus);
     }
 
     @Override
@@ -116,6 +135,7 @@ public final class MedBillingApp extends Application implements CounterControl {
             server.stop();
             server = null;
         }
+        Platform.runLater(this::showStatus);
     }
 
     @Override
@@ -132,8 +152,6 @@ public final class MedBillingApp extends Application implements CounterControl {
     private void startSyncLoop() {
         SyncClient client = new SyncClient(db, services.applier(), services.changes(), services.settings(), clock,
                 FIND_AT);
-        MainView shown = view;
-        int number = services.settings().counterNumber();
         syncLoop = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "medbilling-sync");
             t.setDaemon(true);
@@ -146,13 +164,9 @@ public final class MedBillingApp extends Application implements CounterControl {
             } catch (RuntimeException e) {             // never let one failure end the loop
                 status = new SyncStatus(false, null, 0, "Sync failed: " + e.getMessage());
             }
-            SyncStatus result = status;
-            Platform.runLater(() -> showSync(shown, number, result));
+            lastSync = status;
+            Platform.runLater(this::showStatus);
         }, 0, 5, TimeUnit.SECONDS);
-    }
-
-    private static void showSync(MainView shown, int number, SyncStatus status) {
-        shown.setStatus(status.connected() ? "Counter " + number + " · In sync" : status.problem());
     }
 
     private void stopSyncLoop() {
@@ -170,6 +184,8 @@ public final class MedBillingApp extends Application implements CounterControl {
 
     @Override
     public void stop() {
+        statusTimer.stop();
+        view = null;  // no status refresh once the database closes
         stopMain();
         stopSyncLoop();
         if (background != null) {
@@ -186,22 +202,21 @@ public final class MedBillingApp extends Application implements CounterControl {
         MainView view = new MainView();
         view.addScreen("billing", "Billing", Feather.FILE_TEXT, KeyCode.F1, new BillingPane(services));
         view.addScreen("stockin", "Stock in", Feather.PACKAGE, KeyCode.F5, new StockInPane(services));
-        BillsPane bills = new BillsPane(services);
-        view.addScreen("bills", "Bills", Feather.ARCHIVE, KeyCode.F6, bills);
+        view.addScreen("bills", "Bills", Feather.ARCHIVE, KeyCode.F6, new BillsPane(services));
         view.addScreen("settings", "Settings", Feather.SLIDERS, KeyCode.F9,
                 new SettingsPane(services, counters, findAt));
-        bills.sceneProperty().addListener((o, a, b) -> bills.refresh());
         return view;
     }
 
-    private String backUp() {
+    private void backUp() {
         Path dir = dataDir.resolve("backups");
         try {
             Backups.backupNow(db, dir, LocalDate.now(clock));
             Backups.prune(dir, 30);
-            return "Backed up today at " + LocalTime.now(clock).format(TIME).toLowerCase(Locale.ENGLISH);
+            lastBackup = LocalDateTime.now(clock);
+            backupProblem = null;
         } catch (RuntimeException e) {
-            return "Backup failed: " + e.getMessage();
+            backupProblem = "Backup failed: " + e.getMessage();
         }
     }
 }
