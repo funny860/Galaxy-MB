@@ -67,11 +67,18 @@ public final class StockInService {
         List<PreviewLine> lines = new ArrayList<>();
         Map<String, Product> newByKey = new HashMap<>();
         Map<UUID, Product> stored = new HashMap<>();
+        Map<UUID, Product> taxed = new HashMap<>();   // a known item takes the invoice's GST and HSN
+        for (InvoiceRow row : parsed.rows()) {
+            products.findByNameAndPack(row.name(), row.packSize()).ifPresent(p -> {
+                stored.putIfAbsent(p.id(), p);
+                taxed.merge(p.id(), p.withTax(row.hsn(), row.gstBasisPoints()),
+                        (was, now) -> was.withTax(row.hsn(), row.gstBasisPoints()));
+            });
+        }
         for (InvoiceRow row : parsed.rows()) {
             Optional<Product> known = products.findByNameAndPack(row.name(), row.packSize());
             if (known.isPresent()) {
-                Product p = known.get();
-                stored.put(p.id(), p);
+                Product p = taxed.get(known.get().id());
                 Batch existing = batches.findByProductAndBatchNo(p.id(), row.batchNo()).orElse(null);
                 if (existing != null && (!existing.mrp().equals(row.mrp()) || !existing.expiry().equals(row.expiry()))) {
                     errors.add(new RowError(row.rowNumber(), "batch " + row.batchNo() + " is already in stock with MRP "

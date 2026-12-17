@@ -109,6 +109,25 @@ class StockInServiceTest {
         assertThatThrownBy(() -> service.commit(pv)).hasMessage("Fix the errors before importing");
     }
 
+    @Test
+    void knownItemTakesTheInvoicesGstAndHsn() {   // a GST rate change reaches the item, and every counter
+        InvoiceRow newRate = new InvoiceRow(2, "DOLO 650 TAB", "", 10, "TAB", "DL9", YearMonth.of(2028, 1), 1, 0,
+                Money.ofPaise(3020), Money.ZERO, "30049011", 1200);
+        InvoiceRow noHsn = new InvoiceRow(3, "DOLO 650 TAB", "", 10, "TAB", "DL9", YearMonth.of(2028, 1), 1, 0,
+                Money.ofPaise(3020), Money.ZERO, "", 1200);
+        var pv = service.preview("ABC Pharma", "INV-5", TODAY, new ParsedInvoice(List.of(newRate, noHsn), List.of()));
+        assertThat(pv.errors()).isEmpty();
+        assertThat(pv.lines()).extracting(l -> l.product().gstBasisPoints(), l -> l.product().hsn())
+                .containsExactly(tuple(1200, "30049011"), tuple(1200, "30049011"));
+        pv.replaceProduct(pv.lines().get(0).product().withDefaultDiscount(1500));
+        service.commit(pv);
+        assertThat(products.findById(DOLO.id()).orElseThrow()).extracting(Product::gstBasisPoints, Product::hsn,
+                Product::defaultDiscountBasisPoints, Product::schedule).containsExactly(1200, "30049011", 1500,
+                Schedule.NONE);
+        assertThat(new com.medbilling.core.sync.ChangeLog(db).after(0, 0, 100))
+                .extracting(com.medbilling.core.sync.Change::kind).contains("product");
+    }
+
     private static InvoiceRow row(int n, String name, int pack, String batch, String expiry, int packs, long mrpPaise) {
         String unit = name.contains("CAP") ? "CAP" : "TAB";
         return new InvoiceRow(n, name, "", pack, unit, batch, YearMonth.parse(expiry), packs, 0,

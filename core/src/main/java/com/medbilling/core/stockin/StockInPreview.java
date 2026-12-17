@@ -50,10 +50,15 @@ public final class StockInPreview {
         return errors.isEmpty() && !lines.isEmpty();
     }
 
-    /** Puts the edited item on every line that holds it. A known item may change only its discount. */
+    /**
+     * Puts the edited item on every line that holds it. A known item may change only its discount here; its GST
+     * and HSN come from the invoice.
+     */
     public void replaceProduct(Product edited) {
-        Product stored = storedProducts.get(edited.id());
-        if (stored != null && !stored.withDefaultDiscount(edited.defaultDiscountBasisPoints()).equals(edited)) {
+        Product current = lines.stream().map(PreviewLine::product).filter(p -> p.id().equals(edited.id()))
+                .findFirst().orElse(null);
+        if (storedProducts.containsKey(edited.id()) && current != null
+                && !current.withDefaultDiscount(edited.defaultDiscountBasisPoints()).equals(edited)) {
             throw new IllegalArgumentException("Only the discount can be changed for an existing item");
         }
         for (int i = 0; i < lines.size(); i++) {

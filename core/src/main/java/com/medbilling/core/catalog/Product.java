@@ -20,4 +20,11 @@ public record Product(UUID id, String name, String genericName, String manufactu
         return new Product(id, name, genericName, manufacturer, hsn, gstBasisPoints, packSize, unit, schedule,
                 basisPoints);
     }
+
+    /** The tax details an invoice gives: its GST rate, and its HSN code when it has one. */
+    public Product withTax(String newHsn, int newGstBasisPoints) {
+        String code = newHsn == null || newHsn.isBlank() ? hsn : newHsn.strip();
+        return new Product(id, name, genericName, manufacturer, code, newGstBasisPoints, packSize, unit, schedule,
+                defaultDiscountBasisPoints);
+    }
 }
