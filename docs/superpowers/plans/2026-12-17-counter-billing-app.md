@@ -893,15 +893,16 @@ git commit -m "Save bills atomically with financial-year numbering and cancel"
 
 **Files:**
 - Create: `core/src/main/java/com/medbilling/core/billing/{Reservations,DraftBook}.java`
-- Modify: `core/src/main/java/com/medbilling/core/billing/{BillDraft,BillService}.java`
+- Modify: `core/src/main/java/com/medbilling/core/billing/{BillDraft,BillService}.java`, `core/src/test/java/com/medbilling/core/TestData.java` (add `MutableClock`)
 - Test: `core/src/test/java/com/medbilling/core/billing/DraftBookTest.java`; add one test to `BillServiceTest`
 
 **Interfaces:**
 - Consumes: `Database` (Task 1); `ProductRepository` (Task 3); `BatchRepository`, `StockException` (Task 4); `BillDraft`, `BillLine` (Task 9); `BillService` (Task 10)
 - Produces:
   - `@FunctionalInterface interface Reservations { Map<UUID, Integer> heldByOthers(UUID draftId); Reservations NONE = id -> Map.of(); }` (units per batch on every other open bill)
-  - `BillDraft` gains `BillDraft(UUID id, LocalDateTime createdAt, BatchRepository, Reservations, Clock)`; the Task 9 constructor now means a random id, `LocalDateTime.now(clock)` truncated to seconds, and `Reservations.NONE`. Also `UUID id()`, `LocalDateTime createdAt()`, `String label()` (customer name, else phone, else `Walk-in`), `void setOnChange(Runnable)` (run after every change)
-  - `final class DraftBook implements Reservations`: `DraftBook(Database, ProductRepository, BatchRepository, Clock)` (loads stored open bills, oldest first), `List<BillDraft> open()`, `BillDraft newDraft()`, `void close(BillDraft)` (removes it from the list and the disk; calling it twice is harmless)
+  - `BillDraft` gains `BillDraft(UUID id, LocalDateTime createdAt, BatchRepository, Reservations, Clock)`; the Task 9 constructor now means a random id, `LocalDateTime.now(clock)` truncated to seconds, and `Reservations.NONE`. Also `UUID id()`, `LocalDateTime createdAt()`, `LocalDateTime updatedAt()` (time of the last change; starts at `createdAt`), `String label()` (customer name, else phone, else `Walk-in`), `void setOnChange(Runnable)` (run after every change)
+  - `final class DraftBook implements Reservations`: `DraftBook(Database, ProductRepository, BatchRepository, Clock)` (loads stored open bills, oldest first), `List<BillDraft> open()`, `BillDraft newDraft()`, `void close(BillDraft)` (removes it from the list and the disk; calling it twice is harmless), `List<BillDraft> removeIdle(Duration maxIdle)` (closes every open bill unchanged for `maxIdle` or longer and returns them; `Duration.ZERO` removes none)
+  - `TestData.MutableClock extends Clock`: `MutableClock(Clock start)`, `void advance(Duration)` (same zone as `start`)
   - `BillService.finalizeBill` refuses expired batches and deletes the bill's stored draft in the same transaction
 
 - [ ] **Step 1: Write the failing tests** (in-memory db; DOLO saved with default discount 10%; B1 2027-08 3020 paise x15; `book = new DraftBook(db, products, batches, CLOCK)`):
@@ -949,6 +950,29 @@ git commit -m "Save bills atomically with financial-year numbering and cancel"
   d.setCustomer("9848012345", "Ravi Kumar");
   assertThat(d.label()).isEqualTo("Ravi Kumar");
 }
+@Test void billsUntouchedForTheLimitAreRemoved() {
+  var clock = new MutableClock(CLOCK);
+  var book = new DraftBook(db, products, batches, clock);
+  BillDraft old = book.newDraft(); old.addProduct(DOLO, 10);
+  clock.advance(Duration.ofMinutes(30));
+  BillDraft recent = book.newDraft(); recent.addProduct(DOLO, 5);
+  clock.advance(Duration.ofMinutes(31));                     // old: 61 min unchanged, recent: 31
+  assertThat(book.removeIdle(Duration.ofMinutes(60))).containsExactly(old);
+  assertThat(book.open()).containsExactly(recent);
+  assertThat(new DraftBook(db, products, batches, clock).open()).extracting(BillDraft::id).containsExactly(recent.id());
+  recent.addProduct(DOLO, 10);                               // the 10 units old held are free again
+  assertThat(book.removeIdle(Duration.ZERO)).isEmpty();      // 0 = keep until saved or discarded
+}
+@Test void anyChangeRestartsTheIdleTime() {
+  var clock = new MutableClock(CLOCK);
+  var book = new DraftBook(db, products, batches, clock);
+  BillDraft a = book.newDraft(); a.addProduct(DOLO, 10);
+  clock.advance(Duration.ofMinutes(50));
+  a.setLineDiscount(0, 0);
+  clock.advance(Duration.ofMinutes(50));
+  assertThat(book.removeIdle(Duration.ofMinutes(60))).isEmpty();
+  assertThat(a.updatedAt()).isEqualTo(LocalDateTime.of(2026, 12, 17, 14, 50));
+}
 // BillServiceTest
 @Test void batchThatExpiredWhileOnHoldIsRefused() {
   Clock nov30 = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneId.of("Asia/Kolkata"));
@@ -965,6 +989,7 @@ git commit -m "Save bills atomically with financial-year numbering and cancel"
   - **`DraftBook` loading:** on construction it reads `drafts` (oldest first) and rebuilds each bill's lines as `BillLine.of(product, batch, units).withDiscount(discount)`, with no stock checks.
   - **`DraftBook` saving changes:** every bill it creates or loads gets `setOnChange(() -> persist(draft))`. `persist` replaces the `drafts` row and its `draft_lines` in one transaction. An empty bill (no lines, blank phone and name) is deleted instead.
   - **`DraftBook.heldByOthers`:** sums the lines of the other bills in `open()` by batch.
+  - **Idle time:** every change sets `updatedAt` to `LocalDateTime.now(clock)` (truncated to seconds) before `onChange` runs, and `persist` stores it in `drafts.updated_at`. Loading restores it. `removeIdle` closes each open bill whose `updatedAt + maxIdle` is not after now, in `open()` order.
   - **`BillService.finalizeBill`:** before saving, refuse any line whose expiry is before the clock's month ("Batch <no> expired (Exp MM/YY)"). Inside the save transaction, delete the `drafts` row with the bill's id; its lines go with it via `ON DELETE CASCADE`.
 
 - [ ] **Step 4: Run** `mvn -q -pl core test` (all core tests, since `BillDraft` changed). Expected: all PASS.
@@ -1031,7 +1056,7 @@ git commit -m "Add Schedule H1/X register query and CSV export"
 - Consumes: `Database` (Task 1)
 - Produces:
   - `record ShopProfile(String name, String addressLine, String phone, String gstin, String drugLicence, String receiptPrinter, int receiptWidth, String labelPrinter)`; `static ShopProfile defaults()` = ("My Medical Store", "", "", "", "", "", 48, "")
-  - `SettingsRepository(Database)`: `ShopProfile load()`, `void save(ShopProfile)`
+  - `SettingsRepository(Database)`: `ShopProfile load()`, `void save(ShopProfile)`, `int draftExpiryMinutes()` (default 60), `void setDraftExpiryMinutes(int minutes)` (0–1440; 0 = keep open bills until saved or discarded)
   - `final class Backups`: `static Path backupNow(Database db, Path dir, LocalDate day)` → `dir/medbilling-YYYY-MM-DD.db` (replaced if it exists); `static void prune(Path dir, int keep)` (keeps the newest `keep` files named `medbilling-*.db`)
 
 - [ ] **Step 1: Write the failing tests**
@@ -1043,6 +1068,13 @@ var shop = new ShopProfile("SAI MEDICALS", "12 MG Road, Hyderabad", "9800000000"
     "20B/123 21B/124", "TVS RP3160", 32, "TSC TE244");
 settings.save(shop);
 assertThat(settings.load()).isEqualTo(shop);
+assertThat(settings.draftExpiryMinutes()).isEqualTo(60);
+settings.setDraftExpiryMinutes(15);
+assertThat(settings.draftExpiryMinutes()).isEqualTo(15);
+settings.setDraftExpiryMinutes(0);
+assertThat(settings.draftExpiryMinutes()).isZero();
+assertThatThrownBy(() -> settings.setDraftExpiryMinutes(1441))
+    .hasMessage("Enter minutes from 0 to 1440 (0 keeps open bills until saved)");
 // BackupsTest (@TempDir dir; db = in-memory with DOLO saved)
 Path file = Backups.backupNow(db, dir, TODAY);
 assertThat(file.getFileName().toString()).isEqualTo("medbilling-2026-12-17.db");
@@ -1061,7 +1093,7 @@ try (var files = Files.list(dir)) {
 
 - [ ] **Step 2: Run** `mvn -q -pl core test -Dtest='SettingsRepositoryTest,BackupsTest'`. Expected: compilation failure.
 
-- [ ] **Step 3: Implement.** Settings are key/value rows (`shop.name`, `shop.address`, `shop.phone`, `shop.gstin`, `shop.dl`, `printer.receipt`, `printer.receipt.width`, `printer.label`); missing keys take the default. `backupNow` creates the folder, deletes a same-day file, then runs SQLite's `backup to '<path>'` on the database connection. `prune` sorts matching names descending and deletes past `keep`.
+- [ ] **Step 3: Implement.** Settings are key/value rows (`shop.name`, `shop.address`, `shop.phone`, `shop.gstin`, `shop.dl`, `printer.receipt`, `printer.receipt.width`, `printer.label`, `drafts.expiry.minutes`); missing keys take the default. `backupNow` creates the folder, deletes a same-day file, then runs SQLite's `backup to '<path>'` on the database connection. `prune` sorts matching names descending and deletes past `keep`.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.
 
@@ -1191,7 +1223,7 @@ git commit -m "Render barcode stickers and add the print gateway"
   - `record Services(Database db, Clock clock, ProductRepository products, BarcodeRepository barcodes, BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner, StockInService stockIn, BillService bills, DraftBook drafts, ScheduleRegister register, SettingsRepository settings, PrintGateway printing, Executor background)` with `static Services create(Database db, Clock clock, PrintGateway printing, Executor background)`
   - `final class AppPaths`: `static Path dataDir()` (system property `medbilling.home`, else `%APPDATA%\MedBilling` on Windows, else `~/.medbilling`)
   - `MainView extends BorderPane` (`MainView(Services)`, a `TabPane` with id `tabs`; this task adds tab "Billing (F1)")
-  - `BillingPane extends BorderPane` (`BillingPane(Services)`), node ids: `openBills` (`HBox` of `ToggleButton`s, one per open bill), `newBillButton`, `phoneField`, `nameField`, `scanField`, `qtyField`, `suggestions` (`ListView<Product>`), `lines` (`TableView<BillLine>`), `totalLabel`, `messageLabel`
+  - `BillingPane extends BorderPane` (`BillingPane(Services)`, `void removeIdleBills()`), node ids: `openBills` (`HBox` of `ToggleButton`s, one per open bill), `newBillButton`, `phoneField`, `nameField`, `scanField`, `qtyField`, `suggestions` (`ListView<Product>`), `lines` (`TableView<BillLine>`), `totalLabel`, `messageLabel`
   - `LinkCodeDialog.show(Window owner, String code, ProductSearch search)` → `Optional<Product>` (ids `linkSearch`, `linkResults`, `linkOk`)
   - `PrescriptionDialog.show(Window owner, Prescription current, boolean needsPatientAddress)` → `Optional<Prescription>` (ids `patientName`, `patientAddress`, `doctorName`, `doctorAddress`, `prescriptionOk`)
   - `FakePrintGateway implements PrintGateway`: `List<Bill> receipts`, `List<StickerJob> stickerJobs`, `void failWith(String message)` (next calls throw `PrintFailedException(message)`)
@@ -1199,7 +1231,7 @@ git commit -m "Render barcode stickers and add the print gateway"
 
 - [ ] **Step 1: Write the build file.** `desktop/pom.xml`: `core`, `core` test-jar (`<type>test-jar</type>`, test scope), javafx-controls, testfx-junit5, junit-jupiter, assertj-core. Surefire `argLine`: `-Dtestfx.robot=glass -Dprism.order=sw`. Add `desktop` to the parent's modules.
 
-- [ ] **Step 2: Write the failing tests.** `BillingPaneTest extends ApplicationTest`; `start(Stage)` builds `Services.create(TestData.seededDb(), TestData.CLOCK, fake, Runnable::run)` and shows a `BillingPane` in a 1200 × 800 scene. `AppPathsTest` sets `medbilling.home` and expects that path back.
+- [ ] **Step 2: Write the failing tests.** `BillingPaneTest extends ApplicationTest`; `start(Stage)` builds `clock = new MutableClock(TestData.CLOCK)` and `Services.create(TestData.seededDb(), clock, fake, Runnable::run)`, and shows a `BillingPane` (kept in field `pane`) in a 1200 × 800 scene. `AppPathsTest` sets `medbilling.home` and expects that path back.
 
 ```java
 @Test void knownPhoneFillsNameAndMovesToItems() {
@@ -1290,6 +1322,15 @@ git commit -m "Render barcode stickers and add the print gateway"
   assertThat(openBills()).containsExactly("1. Walk-in  ₹27.00");
   assertThat(lines()).extracting(BillLine::productName).containsExactly("DOLO 650 TAB");
 }
+@Test void openBillsUntouchedForAnHourAreRemoved() {
+  clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
+  type(KeyCode.F2).type(KeyCode.ENTER).write("MB0000003").type(KeyCode.ENTER);
+  clock.advance(Duration.ofMinutes(61));
+  interact(pane::removeIdleBills);
+  assertThat(message()).isEqualTo("Removed 2 open bills untouched for 60 minutes");
+  assertThat(openBills()).containsExactly("1. Walk-in  ₹0.00");
+  assertThat(lines()).isEmpty();
+}
 // helpers: List<BillLine> lines() { return lookup("#lines").queryTableView().getItems(); }
 //          String message() { return lookup("#messageLabel").queryLabeled().getText(); }
 //          List<String> openBills() { texts of the ToggleButtons in #openBills, in order }
@@ -1300,6 +1341,7 @@ git commit -m "Render barcode stickers and add the print gateway"
 - [ ] **Step 4: Implement.**
   - `Main.main` calls `Application.launch(MedBillingApp.class, args)` (needed to run from a plain jar). `MedBillingApp.start`: open `dataDir/medbilling.db`; `Backups.backupNow` into `dataDir/backups` and `prune(…, 30)`; build `Services` with the system clock, `DevicePrintGateway` and a single daemon-thread executor; show `MainView` at 1280 × 800, titled `MedBilling — <shop name>`. `stop()`: back up again and close the database.
   - **Open bills:** `BillingPane` edits one bill at a time from `drafts.open()`, starting with the first; if none are stored it calls `newDraft()`. `openBills` shows one toggle per open bill: `<n>. <label>  ₹<payable>`, plus ` (dd MMM)` when the bill was started before today. Toggles refresh after every change. F2 or `newBillButton` starts a new bill, switches to it and focuses `phoneField`. Clicking a toggle, Ctrl+1…9 or Ctrl+Tab switches bills. Switching reloads `phoneField`, `nameField` and `lines` from that bill and focuses `scanField`, or `phoneField` if the bill is empty.
+  - **Idle bills:** `removeIdleBills()` runs once when the pane is built and then every 60 seconds (a `Timeline`). It calls `drafts.removeIdle(Duration.ofMinutes(settings.draftExpiryMinutes()))`, reading the setting each time so a change applies without a restart. If any were removed, it shows `Removed 1 open bill untouched for <m> minutes` (or `Removed <n> open bills …`) and refreshes the toggles. If the bill on screen was among them, it shows the next open bill, or a new empty one when none are left.
   - **Customer:** focus starts on `phoneField`. Enter there: blank goes to `scanField`. Otherwise normalize it (an error goes to `messageLabel` and focus stays) and call `draft.setCustomer`. A known number fills `nameField` and goes to `scanField`; an unknown one clears `nameField` and focuses it. Enter on `nameField` calls `draft.setCustomer` and goes to `scanField`.
   - Typing in `scanField` refreshes `suggestions` (`search(text, 20)`, cell text `NAME  [N UNIT]` with `sellableUnits`). Up/Down move the selection while suggestions show. Enter: `scanner.resolve(text)`. A batch or product hit adds one pack (`packSize` units) and keeps focus. An unknown code-like text opens `LinkCodeDialog`, links the code and adds one pack. Other text picks the selected (or first) suggestion, puts `1` (selected) in `qtyField` and focuses it; with no suggestion it shows `Nothing found for '<text>'`. Enter on `qtyField` adds `Quantity.parseUnits(text, packSize)` of that item and returns to a cleared `scanField`; Esc there cancels it.
   - `scanField` is cleared after every Enter, whether or not the item was added, so the next scan starts clean. Every core exception's message goes to `messageLabel`.
@@ -1404,7 +1446,7 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
 - Consumes: `Services` (Task 16); `BillService`, `Bill` (Task 10); `ScheduleRegister` (Task 12); `SettingsRepository`, `ShopProfile` (Task 13); `PrinterOutput.printerNames` (Task 14)
 - Produces:
   - `BillsPane extends BorderPane` (`BillsPane(Services)`, `void refresh()`, `void exportRegister(Path file, LocalDate from, LocalDate to)`), ids `billsDate`, `billsTable` (`TableView<Bill>`), `reprintButton`, `cancelBillButton`, `registerFrom`, `registerTo`, `exportRegisterButton`, `billsMessage`
-  - `SettingsPane extends BorderPane` (`SettingsPane(Services)`), ids `shopName`, `shopAddress`, `shopPhone`, `shopGstin`, `shopDl`, `receiptPrinter`, `receiptWidth`, `labelPrinter`, `saveSettingsButton`, `settingsMessage`
+  - `SettingsPane extends BorderPane` (`SettingsPane(Services)`), ids `shopName`, `shopAddress`, `shopPhone`, `shopGstin`, `shopDl`, `receiptPrinter`, `receiptWidth`, `labelPrinter`, `draftExpiryMinutes`, `saveSettingsButton`, `settingsMessage`
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -1433,6 +1475,12 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
   assertThat(services.settings().load().name()).isEqualTo("SAI MEDICALS");
   assertThat(lookup("#settingsMessage").queryLabeled().getText()).isEqualTo("Settings saved");
 }
+@Test void savesOpenBillTimeLimit() {
+  assertThat(lookup("#draftExpiryMinutes").queryTextInputControl().getText()).isEqualTo("60");
+  clickOn("#draftExpiryMinutes").push(KeyCode.CONTROL, KeyCode.A).write("30");
+  clickOn("#saveSettingsButton");
+  assertThat(services.settings().draftExpiryMinutes()).isEqualTo(30);
+}
 // MainViewTest
 @Test void functionKeysSwitchTabs() {
   type(KeyCode.F5);
@@ -1449,7 +1497,7 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
   - Reprint sends the selected bill to `printing` on `background`.
   - Cancel asks a confirmation `Alert` ("Cancel bill <no>? Stock will be returned.") and refreshes.
   - `exportRegisterButton` opens a save `FileChooser` and calls `exportRegister`. It writes `writeCsv(entries(from, to))` and sets `Saved register to <file name>`.
-  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. The label printer's prompt text reads `Leave empty if you don't print stickers`. Save shows `Settings saved`.
+  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. The label printer's prompt text reads `Leave empty if you don't print stickers`. `draftExpiryMinutes` is a text field labelled `Remove unsaved open bills after (minutes, 0 = never)`. Save stores the profile and `setDraftExpiryMinutes`, then shows `Settings saved`. A value that isn't a whole number, or is out of range, shows the repository's message and saves nothing.
   - `MainView` handles F1, F5, F6 and F9 with scene accelerators.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.

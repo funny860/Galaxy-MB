@@ -138,7 +138,12 @@ one waits.
 - **Saving and discarding:** saving a bill closes it and shows the next open one.
   Esc on an empty scan field asks "Discard this bill?".
 - **Power cuts:** open bills are kept on disk, so a power cut or restart doesn't
-  lose them. A bill left open from an earlier day shows its date.
+  lose them (within the time limit below). A bill left open from an earlier day
+  shows its date.
+- **Forgotten bills:** an open bill with no change for 1 hour is removed
+  automatically, and its items count as available again. The time limit is a
+  setting in minutes; 0 keeps open bills until they are saved or discarded. The
+  check runs when the app starts and every minute after that.
 - **Numbers and expiry:** a bill number is given only when a bill is saved, so open
   bills never leave gaps in the numbering. A batch that expired while its bill was
   open can't be saved.
@@ -182,7 +187,8 @@ inspector or to print).
 
 - Shop profile: name, address, phone, GSTIN, drug licence numbers, receipt printer,
   receipt width (58 mm = 32 characters, 80 mm = 48), label printer (left empty by
-  shops that don't use stickers).
+  shops that don't use stickers), and how long an untouched open bill is kept
+  (default 60 minutes; 0 = until saved or discarded).
 - Receipts go to an ESC/POS thermal printer as raw text ("Rs." not "₹": most
   thermal printers can't print ₹). Stickers are 50 × 25 mm labels with a Code 128
   barcode, product name, batch, expiry and MRP.
