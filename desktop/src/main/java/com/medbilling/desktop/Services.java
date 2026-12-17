@@ -13,6 +13,8 @@ import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.stock.BatchRepository;
 import com.medbilling.core.stockin.StockInService;
+import com.medbilling.core.sync.ChangeApplier;
+import com.medbilling.core.sync.ChangeLog;
 import java.time.Clock;
 import java.util.concurrent.Executor;
 
@@ -20,7 +22,8 @@ import java.util.concurrent.Executor;
 public record Services(Database db, Clock clock, ProductRepository products, BarcodeRepository barcodes,
         BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner,
         StockInService stockIn, BillService bills, DraftBook drafts, ScheduleRegister register,
-        SettingsRepository settings, PrintGateway printing, Executor background) {
+        SettingsRepository settings, PrintGateway printing, Executor background, ChangeLog changes,
+        ChangeApplier applier) {
 
     public static Services create(Database db, Clock clock, PrintGateway printing, Executor background) {
         ProductRepository products = new ProductRepository(db, clock);
@@ -31,6 +34,7 @@ public record Services(Database db, Clock clock, ProductRepository products, Bar
         return new Services(db, clock, products, barcodes, batches, customers, search,
                 new ScanResolver(barcodes, batches), new StockInService(db, products, batches, search, clock),
                 new BillService(db, batches, customers, clock), new DraftBook(db, products, batches, clock),
-                new ScheduleRegister(db), new SettingsRepository(db, clock), printing, background);
+                new ScheduleRegister(db), new SettingsRepository(db, clock), printing, background, new ChangeLog(db),
+                new ChangeApplier(db, search));
     }
 }

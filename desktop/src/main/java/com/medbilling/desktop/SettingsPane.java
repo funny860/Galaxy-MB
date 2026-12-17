@@ -3,8 +3,10 @@ package com.medbilling.desktop;
 import com.medbilling.core.print.PrinterOutput;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
+import java.net.InetSocketAddress;
 import java.util.List;
 import javafx.geometry.Pos;
+import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
@@ -13,12 +15,14 @@ import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
 import org.kordamp.ikonli.feather.Feather;
 
-/** The shop's details, printers, open-bill time limit and text size. */
+/** The shop's details, printers, open-bill time limit, text size and counters. */
 public final class SettingsPane extends BorderPane {
     private final Services services;
     private final TextField shopName = field("shopName");
@@ -34,7 +38,7 @@ public final class SettingsPane extends BorderPane {
     private final Button saveSettingsButton = new Button("Save settings");
     private final Label settingsMessage = new Label();
 
-    public SettingsPane(Services services) {
+    public SettingsPane(Services services, CounterControl control, InetSocketAddress findAt) {
         this.services = services;
         getStyleClass().add("settings-pane");
 
@@ -62,6 +66,7 @@ public final class SettingsPane extends BorderPane {
         VBox shop = group("Shop", "Printed at the top of every receipt.",
                 row("Shop name", shopName), row("Address", shopAddress), row("Phone", shopPhone),
                 row("GSTIN", shopGstin), row("Drug licence numbers", shopDl));
+        VBox left = new VBox(16, shop, group("Counters", null, new CountersPane(services, control, findAt)));
         VBox others = new VBox(16,
                 group("Printers", null,
                         row("Receipt printer", receiptPrinter),
@@ -70,11 +75,18 @@ public final class SettingsPane extends BorderPane {
                 group("Billing", null,
                         row("Remove unsaved open bills after (minutes, 0 = never)", draftExpiryMinutes)),
                 group("Display", null, largeText));
-        HBox.setHgrow(shop, Priority.ALWAYS);
-        HBox.setHgrow(others, Priority.ALWAYS);
-        shop.setPrefWidth(1);
-        others.setPrefWidth(1);
-        HBox columns = new HBox(16, shop, others);
+        GridPane columns = new GridPane();
+        columns.setHgap(16);
+        for (int i = 0; i < 2; i++) {
+            ColumnConstraints half = new ColumnConstraints();
+            half.setPercentWidth(50);
+            half.setHgrow(Priority.ALWAYS);
+            columns.getColumnConstraints().add(half);
+        }
+        columns.add(left, 0, 0);
+        columns.add(others, 1, 0);
+        GridPane.setValignment(left, VPos.TOP);
+        GridPane.setValignment(others, VPos.TOP);
         VBox page = new VBox(16, title("Settings"), columns);
         page.getStyleClass().add("settings-page");
         page.setMaxWidth(1180);

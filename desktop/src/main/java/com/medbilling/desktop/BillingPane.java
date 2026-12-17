@@ -135,6 +135,13 @@ public final class BillingPane extends BorderPane implements LineActions {
         Timeline idle = new Timeline(new KeyFrame(javafx.util.Duration.seconds(60), e -> removeIdleBills()));
         idle.setCycleCount(Animation.INDEFINITE);
         idle.play();
+        sceneProperty().addListener((obs, old, scene) -> {   // a screen replaced after joining stops its timer
+            if (scene == null) {
+                idle.stop();
+            } else {
+                idle.play();
+            }
+        });
     }
 
     /** Closes open bills nobody has touched for the time set in Settings. */

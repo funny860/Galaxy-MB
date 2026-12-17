@@ -651,3 +651,20 @@
 .settings-bottom {
     -fx-padding: 0.75em 0 0 0;
 }
+
+/* Counters */
+
+.shop-key {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 1.25em;
+    -fx-text-fill: -mb-ink;
+    -fx-background-color: -mb-line, white;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.5em;
+    -fx-padding: 0.375em 0.75em;
+}
+
+.join-dialog {
+    -fx-padding: 1.25em;
+    -fx-background-color: -mb-foil;
+}

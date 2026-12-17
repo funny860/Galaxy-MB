@@ -3,6 +3,8 @@ package com.medbilling.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.medbilling.core.TestData;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import javafx.scene.Scene;
 import javafx.scene.input.KeyCode;
 import javafx.stage.Stage;
@@ -11,12 +13,16 @@ import org.testfx.framework.junit5.ApplicationTest;
 
 class SettingsPaneTest extends ApplicationTest {
     private Services services;
+    private final FakeCounterControl control = new FakeCounterControl();
+    private final InetSocketAddress findAt = new InetSocketAddress(InetAddress.getLoopbackAddress(), 9);
+    private Stage stage;
 
     @Override
     public void start(Stage stage) {
+        this.stage = stage;
         services = Services.create(TestData.seededDb(), TestData.CLOCK, new FakePrintGateway(), Runnable::run);
         Theme.loadFonts();
-        Scene scene = new Scene(new SettingsPane(services), 1278, 768);
+        Scene scene = new Scene(new SettingsPane(services, control, findAt), 1278, 768);
         Theme.apply(scene, false);
         stage.setScene(scene);
         stage.show();
@@ -55,5 +61,11 @@ class SettingsPaneTest extends ApplicationTest {
         clickOn("#saveSettingsButton");
         assertThat(services.settings().largeText()).isTrue();
         assertThat(lookup("#largeText").query().getScene().getRoot().getStyleClass()).contains("large-text");
+    }
+
+    @Test
+    void countersAreSetHereToo() {
+        assertThat(lookup("#allowJoinToggle").tryQuery()).isPresent();
+        assertThat(lookup("#joinButton").tryQuery()).isPresent();
     }
 }
