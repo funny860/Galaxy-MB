@@ -74,6 +74,7 @@ public final class MedBillingApp extends Application {
     static MainView buildMainView(Services services) {
         MainView view = new MainView();
         view.addScreen("billing", "Billing", Feather.FILE_TEXT, KeyCode.F1, new BillingPane(services));
+        view.addScreen("stockin", "Stock in", Feather.PACKAGE, KeyCode.F5, new StockInPane(services));
         return view;
     }
 
