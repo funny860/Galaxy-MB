@@ -18,6 +18,18 @@ class ExpiryTest {
     }
 
     @Test
+    void readsFullMonthNamesAndDatesWithShortYears() {   // these used to stop the whole invoice
+        for (String s : List.of("31/08/27", "31-08-27", "AUGUST 2027", "August-27", "Aug'27", "AUG.27")) {
+            assertThat(Expiry.parse(s)).as(s).isEqualTo(YearMonth.of(2027, 8));
+        }
+        assertThat(Expiry.parse("SEPT-27")).isEqualTo(YearMonth.of(2027, 9));
+        assertThat(Expiry.parse("June 2028")).isEqualTo(YearMonth.of(2028, 6));
+        for (String bad : List.of("AU-27", "AUGUSTA 2027", "32/08/27", "31/13/27")) {
+            assertThatThrownBy(() -> Expiry.parse(bad)).as(bad).hasMessage("expiry '" + bad + "' not understood");
+        }
+    }
+
+    @Test
     void formatsAndChecksExpiry() {
         assertThat(Expiry.format(YearMonth.of(2027, 8))).isEqualTo("08/27");
         assertThat(Expiry.isExpired(YearMonth.of(2026, 11), LocalDate.of(2026, 12, 17))).isTrue();

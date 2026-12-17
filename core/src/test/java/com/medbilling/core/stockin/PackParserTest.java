@@ -17,4 +17,17 @@ class PackParserTest {
         assertThat(PackParser.parse("", "DOLO 650 TAB")).isEqualTo(new PackInfo(1, "TAB"));
         assertThatThrownBy(() -> PackParser.parse("STRIP", "X")).hasMessage("pack 'STRIP' not understood");
     }
+
+    @Test
+    void packsWithAWordAfterThemAreRead() {   // these used to stop the whole invoice
+        assertThat(PackParser.parse("1X10'S", "DOLO 650 TAB")).isEqualTo(new PackInfo(10, "TAB"));
+        assertThat(PackParser.parse("10'S STRIP", "CEFIX 200")).isEqualTo(new PackInfo(10, "PCS"));
+        assertThat(PackParser.parse("10 TABLETS", "AZEE 500")).isEqualTo(new PackInfo(10, "TAB"));
+        assertThat(PackParser.parse("10 Capsules", "NEWMOX")).isEqualTo(new PackInfo(10, "CAP"));
+        assertThat(PackParser.parse("1 TUBE", "BETNOVATE CREAM")).isEqualTo(new PackInfo(1, "PCS"));
+        assertThat(PackParser.parse("15 GM TUBE", "BETNOVATE CREAM")).isEqualTo(new PackInfo(1, "PCS"));
+        assertThat(PackParser.parse("200 ML BOTTLE", "COFREX SYRUP")).isEqualTo(new PackInfo(1, "PCS"));
+        assertThat(PackParser.parse("1 VIAL", "CEFTRIAXONE INJ")).isEqualTo(new PackInfo(1, "PCS"));
+        assertThatThrownBy(() -> PackParser.parse("STRIP OF 10", "X")).hasMessage("pack 'STRIP OF 10' not understood");
+    }
 }
