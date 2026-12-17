@@ -2,9 +2,13 @@ package com.medbilling.core;
 
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.catalog.Schedule;
+import com.medbilling.core.money.Money;
+import com.medbilling.core.stock.Batch;
+import com.medbilling.core.stock.BatchRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.UUID;
 
@@ -28,6 +32,11 @@ public final class TestData {
     public static Product product(String name, String generic) {
         return new Product(UUID.randomUUID(), name, generic, "Acme Pharma", "30049099", 500, 10, "TAB",
                 Schedule.NONE, 0);
+    }
+
+    /** Inserts a batch with purchase rate zero; {@code yyyyMm} like {@code 2027-08}. */
+    public static Batch batch(BatchRepository repo, Product p, String batchNo, String yyyyMm, long mrpPaise, int units) {
+        return repo.insert(p.id(), batchNo, YearMonth.parse(yyyyMm), Money.ofPaise(mrpPaise), Money.ZERO, units);
     }
 
     private static UUID id(int n) {
