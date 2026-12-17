@@ -1221,6 +1221,7 @@ static final String CSV = """
     NEWMOX 500 CAP,10'S,NX1,05/27,4,95.50,5
     """;
 @Test void importAddsStockAndPrintsStickersOnlyForItemsWithoutBarcode() throws Exception {
+  services.settings().save(new ShopProfile("SAI MEDICALS", "", "", "", "", "", 48, "TSC TE244"));
   clickOn("#distributorField").write("ABC Pharma");
   clickOn("#invoiceNoField").write("INV-1");
   Path file = Files.writeString(dir.resolve("inv.csv"), CSV);
@@ -1234,6 +1235,15 @@ static final String CSV = """
   clickOn("#printStickersButton");
   assertThat(fake.stickerJobs).extracting(j -> j.product().name(), StickerJob::copies)
       .containsExactly(tuple("NEWMOX 500 CAP", 4));
+}
+@Test void noStickerButtonWhenShopHasNoLabelPrinter() throws Exception {   // default settings: no label printer
+  clickOn("#distributorField").write("ABC Pharma");
+  clickOn("#invoiceNoField").write("INV-4");
+  Path file = Files.writeString(dir.resolve("b.csv"), CSV);
+  interact(() -> pane.loadCsv(file));
+  clickOn("#importButton");
+  assertThat(lookup("#stockInMessage").queryLabeled().getText()).isEqualTo("Imported 2 items from INV-4");
+  assertThat(lookup("#printStickersButton").query().isVisible()).isFalse();
 }
 @Test void errorsBlockImport() throws Exception {
   clickOn("#distributorField").write("ABC Pharma");
@@ -1253,7 +1263,7 @@ static final String CSV = """
 
 - [ ] **Step 2: Run** `xvfb-run -a mvn -q -pl desktop -am verify -Dtest=StockInPaneTest -Dsurefire.failIfNoSpecifiedTests=false`. Expected: compilation failure.
 
-- [ ] **Step 3: Implement.** `loadCsv` reads UTF-8 and keeps the `ParsedInvoice`. The preview is rebuilt whenever the CSV, distributor, invoice number or date changes. The date defaults to today from the clock. `errorsList` shows `RowError.display()`, and `importButton` is enabled only when `canImport()`. Preview columns: Row, Item, New, Generic, Schedule, Disc %, Pack, Batch, Exp, Qty+Free, MRP, GST %. Generic (text) and Schedule (`ComboBoxTableCell`) are editable for new items; Disc % (`Percent.parse`) for every row. Edits go through `replaceProduct`, and an error message goes to `stockInMessage`. Import: `commit`, then `Imported <n lines> items from <invoice no>`. Keep sticker jobs for touched batches whose product has no linked code, with copies = packs + free summed per batch. Then clear the CSV, fields and table, and enable `printStickersButton`. Printing runs on `background`: `Sent <n> stickers to the label printer` or `Printing failed: <message>`. `chooseCsvButton` opens a `FileChooser` (`*.csv`) and calls `loadCsv`.
+- [ ] **Step 3: Implement.** `loadCsv` reads UTF-8 and keeps the `ParsedInvoice`. The preview is rebuilt whenever the CSV, distributor, invoice number or date changes. The date defaults to today from the clock. `errorsList` shows `RowError.display()`, and `importButton` is enabled only when `canImport()`. Preview columns: Row, Item, New, Generic, Schedule, Disc %, Pack, Batch, Exp, Qty+Free, MRP, GST %. Generic (text) and Schedule (`ComboBoxTableCell`) are editable for new items; Disc % (`Percent.parse`) for every row. Edits go through `replaceProduct`, and an error message goes to `stockInMessage`. Import: `commit`, then `Imported <n lines> items from <invoice no>`. Keep sticker jobs for touched batches whose product has no linked code, with copies = packs + free summed per batch. Then clear the CSV, fields and table. `printStickersButton` is hidden by default. After an import it is shown only when `settings().load().labelPrinter()` is not blank and there are sticker jobs; the setting is read at import time, so a change in Settings applies without a restart. Nothing prints until the button is clicked. Printing runs on `background`: `Sent <n> stickers to the label printer` or `Printing failed: <message>`. `chooseCsvButton` opens a `FileChooser` (`*.csv`) and calls `loadCsv`.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.
 
@@ -1322,7 +1332,7 @@ git commit -m "Add stock-in screen with invoice preview and stickers"
   - Reprint sends the selected bill to `printing` on `background`.
   - Cancel asks a confirmation `Alert` ("Cancel bill <no>? Stock will be returned.") and refreshes.
   - `exportRegisterButton` opens a save `FileChooser` and calls `exportRegister`. It writes `writeCsv(entries(from, to))` and sets `Saved register to <file name>`.
-  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. Save shows `Settings saved`.
+  - `SettingsPane` loads the profile into fields. Printers are editable `ComboBox`es filled from `printerNames()`, and width is a `ComboBox<Integer>` of 32 and 48. The label printer's prompt text reads `Leave empty if you don't print stickers`. Save shows `Settings saved`.
   - `MainView` handles F1, F5, F6 and F9 with scene accelerators.
 
 - [ ] **Step 4: Run** the same command. Expected: all PASS.

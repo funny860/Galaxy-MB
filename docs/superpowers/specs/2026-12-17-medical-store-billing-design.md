@@ -64,7 +64,8 @@ screen, so it comes first.
 - A returning customer is recognised from the phone number alone.
 - Discounts apply themselves from each item's setting and can be changed per line.
 - Stock arrives from the distributor's invoice file, not by typing.
-- Packs without a usable code get a shop-printed sticker at stock-in.
+- Shops that want them can print stickers at stock-in for packs without a usable
+  code. This is the shop's choice: it is off unless a label printer is set.
 - Schedule H1/X register is kept automatically.
 - Works with no internet, ever. Nothing in part 1 makes a network call.
 
@@ -130,8 +131,10 @@ column names. Every row is checked; any error blocks the whole import and is sho
 with its row number. Every row shows the item's default discount: items not seen
 before start at 0% and the pharmacist sets it, together with generic name and
 schedule (H/H1/X), before importing. Changing the discount on an existing item's
-row changes that item's default for future bills. After import, stickers can be
-printed for the new batches of items that have no linked barcode.
+row changes that item's default for future bills. If the shop uses stickers (a
+label printer is set in Settings), a "Print stickers" button appears after import
+and prints them for the new batches of items that have no linked barcode. Nothing
+prints on its own, and shops without a label printer never see the button.
 
 ### Rules
 
@@ -158,7 +161,8 @@ inspector or to print).
 ### Settings, printing, backups
 
 - Shop profile: name, address, phone, GSTIN, drug licence numbers, receipt printer,
-  receipt width (58 mm = 32 characters, 80 mm = 48), label printer.
+  receipt width (58 mm = 32 characters, 80 mm = 48), label printer (left empty by
+  shops that don't use stickers).
 - Receipts go to an ESC/POS thermal printer as raw text ("Rs." not "₹": most
   thermal printers can't print ₹). Stickers are 50 × 25 mm labels with a Code 128
   barcode, product name, batch, expiry and MRP.
