@@ -19,6 +19,7 @@ import com.medbilling.core.vision.PackPhotoRepository;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -41,10 +42,21 @@ class BillingCameraTest extends ApplicationTest {
     private BillingPane pane;
     private Scene scene;
     private int cameraAsked = -2;
+    /** While true, work sent to the background waits in {@link #held} instead of running at once. */
+    private volatile boolean holdBackground;
+    private final List<Runnable> held = new ArrayList<>();
 
     @Override
     public void start(Stage stage) {
-        services = Services.create(TestData.seededDb(), TestData.CLOCK, new FakePrintGateway(), Runnable::run);
+        services = Services.create(TestData.seededDb(), TestData.CLOCK, new FakePrintGateway(), work -> {
+            if (holdBackground) {
+                synchronized (held) {
+                    held.add(work);
+                }
+            } else {
+                work.run();
+            }
+        });
         Theme.loadFonts();
         pane = new BillingPane(services);
         pane.setCameras(index -> {
@@ -134,6 +146,28 @@ class BillingCameraTest extends ApplicationTest {
         pause(800);
         assertThat(lookup("#cameraMessage").queryLabeled().getText()).as("the pack was added")
                 .isEqualTo(CameraPanel.READY);
+    }
+
+    @Test
+    void cameraWordsAreWholeWithLargeText() {
+        interact(() -> Theme.apply(scene, true));
+        clickOn("#cameraButton");
+        camera.show(onCounter(code(BarcodeFormat.QR_CODE, QR_LINK, 240, 240)));
+        waitUntil(() -> lookup("#cameraMessage").queryLabeled().getText().equals(CameraPanel.NOT_A_PACK_CODE));
+        assertThat(ScreenChecks.cutIn(List.of(lookup("#cameraPanel").query()))).isEmpty();
+        camera.show(new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB));
+        pause(1_600);
+        camera.show(onCounter(code(BarcodeFormat.EAN_13, "8901234567890", 360, 140),
+                code(BarcodeFormat.CODE_128, "MB0000003", 300, 120)));
+        waitUntil(() -> lookup("#cameraMessage").queryLabeled().getText().startsWith("Two medicines"));
+        assertThat(ScreenChecks.cutIn(List.of(lookup("#cameraPanel").query()))).isEmpty();
+        Labeled save = lookup("#saveButton").queryAs(Labeled.class);
+        assertThat(save.localToScene(save.getBoundsInLocal()).getMaxY()).isLessThanOrEqualTo(768);
+        clickOn("#cameraTeachButton");
+        Node dialog = lookup(".dialog-pane").query();
+        assertThat(ScreenChecks.cutIn(List.of(dialog))).isEmpty();
+        assertThat(dialog.getScene().getWindow().getHeight()).isLessThanOrEqualTo(768);
+        type(KeyCode.ESCAPE);
     }
 
     @Test
@@ -254,21 +288,96 @@ class BillingCameraTest extends ApplicationTest {
         waitUntil(() -> !lookup("#cameraTeachButton").queryButton().isDisabled());
         clickOn("#cameraTeachButton");
         clickOn("#linkSearch").write("cefix");
+        clickOn(resultNamed("CEFIX 200 TAB"));
         clickOn("#linkOk");
         PackPhotoRepository photos = new PackPhotoRepository(services.db(), services.clock());
         assertThat(photos.countFor(CEFIX.id())).isEqualTo(1);
         assertThat(lookup("#cameraMessage").queryLabeled().getText()).startsWith("Photo saved for CEFIX 200 TAB");
     }
 
+    private Node resultNamed(String name) {
+        return lookup("#linkResults .list-cell").match((Labeled cell) -> cell.getText() != null
+                && cell.getText().startsWith(name)).query();
+    }
+
     @Test
-    void teachingStartsFromTheItemOnTheBill() {
-        clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);
+    void teachingWaitsForThePharmacistToPickTheItem() {
+        clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);      // COFREX is on the bill, selected
         clickOn("#cameraButton");
         waitUntil(() -> !lookup("#cameraTeachButton").queryButton().isDisabled());
         clickOn("#cameraTeachButton");
-        assertThat(lookup("#linkSearch").queryTextInputControl().getText()).isEqualTo("COFREX SYRUP 100ML");
+        assertThat(lookup("#linkSearch").queryTextInputControl().getText()).as("search starts empty").isEmpty();
+        assertThat(lookup("#linkOk").query().isDisabled()).isTrue();
+        clickOn("#linkSearch").write("cefix");
+        assertThat(lookup("#linkOk").query().isDisabled()).as("found, but not picked yet").isTrue();
+        clickOn(resultNamed("CEFIX 200 TAB"));
+        assertThat(lookup("#linkOk").query().isDisabled()).isFalse();
         clickOn("#linkOk");
-        assertThat(new PackPhotoRepository(services.db(), services.clock()).countFor(COFREX.id())).isEqualTo(1);
+        PackPhotoRepository photos = new PackPhotoRepository(services.db(), services.clock());
+        assertThat(photos.countFor(CEFIX.id())).isEqualTo(1);
+        assertThat(photos.countFor(COFREX.id())).isZero();
+    }
+
+    @Test
+    void whatIsThisStaysOffUntilTheMatchIsDone() {
+        clickOn("#cameraButton");
+        camera.show(photographed(DOLO_PACK, 0.8, 12, 0.9, 4));
+        waitUntil(() -> !lookup("#cameraIdentifyButton").queryButton().isDisabled());
+        holdBackground = true;
+        clickOn("#cameraIdentifyButton");
+        pause(500);                                            // many preview frames are drawn meanwhile
+        assertThat(lookup("#cameraIdentifyButton").queryButton().isDisabled()).as("while matching").isTrue();
+        List<Runnable> work;
+        synchronized (held) {
+            work = List.copyOf(held);
+            held.clear();
+        }
+        holdBackground = false;
+        work.forEach(Runnable::run);
+        waitUntil(() -> lookup("#cameraMessage").queryLabeled().getText().startsWith("No taught pack"));
+        assertThat(lookup("#cameraIdentifyButton").queryButton().isDisabled()).as("after matching").isFalse();
+    }
+
+    @Test
+    void aBoxOnThePictureShowsWhereToHoldThePack() {
+        clickOn("#cameraButton");
+        camera.show(new BufferedImage(1280, 720, BufferedImage.TYPE_INT_RGB));
+        waitUntil(() -> lookup("#cameraGuide").tryQuery().map(Node::isVisible).orElse(false));
+        javafx.geometry.Bounds box = lookup("#cameraGuide").query().localToScene(
+                lookup("#cameraGuide").query().getBoundsInLocal());
+        javafx.geometry.Bounds picture = lookup(".camera-preview").query().localToScene(
+                lookup(".camera-preview").query().getBoundsInLocal());
+        assertThat(box.getWidth()).isGreaterThan(picture.getWidth() / 3);
+        assertThat(picture.contains(box)).isTrue();
+        assertThat(lookup("#cameraMessage").queryLabeled().getText()).contains("inside the box");
+    }
+
+    @Test
+    void teachingKeepsOnlyWhatIsInsideTheBox() throws java.io.IOException {
+        clickOn("#cameraButton");
+        camera.show(onBusyBackground(DOLO_PACK, 1280, 720, 360, 160, 7));
+        waitUntil(() -> !lookup("#cameraTeachButton").queryButton().isDisabled());
+        clickOn("#cameraTeachButton");
+        clickOn("#linkSearch").write("dolo");
+        clickOn(resultNamed("DOLO 650 TAB"));
+        clickOn("#linkOk");
+        byte[] jpeg = new PackPhotoRepository(services.db(), services.clock()).all().get(0).jpeg();
+        BufferedImage stored = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(jpeg));
+        java.awt.Rectangle box = com.medbilling.core.vision.PackBox.in(1280, 720);
+        assertThat(stored.getWidth()).isEqualTo(box.width);
+        assertThat(stored.getHeight()).isEqualTo(box.height);
+    }
+
+    @Test
+    void whatIsThisLooksOnlyInsideTheBox() {
+        new PackPhotoRepository(services.db(), services.clock()).save(DOLO.id(), DOLO_PACK);
+        clickOn("#cameraButton");
+        camera.show(onBusyBackground(DOLO_PACK, 1920, 480, 40, 40, 8));          // held up beside the box
+        waitUntil(() -> !lookup("#cameraIdentifyButton").queryButton().isDisabled());
+        clickOn("#cameraIdentifyButton");
+        waitUntil(() -> lookup("#cameraMessage").queryLabeled().getText().startsWith("No taught pack")
+                || lookup(".pack-suggestion").tryQuery().isPresent());
+        assertThat(lookup(".pack-suggestion").tryQuery()).isEmpty();
     }
 
     @Test

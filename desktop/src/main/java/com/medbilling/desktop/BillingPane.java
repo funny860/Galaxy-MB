@@ -1082,8 +1082,7 @@ public final class BillingPane extends BorderPane implements LineActions {
             return;
         }
         if (cameraPanel == null) {
-            cameraPanel = new CameraPanel(services, this::scanFromCamera, this::addSuggested, this::currentItemName,
-                    this::closeCamera);
+            cameraPanel = new CameraPanel(services, this::scanFromCamera, this::addSuggested, this::closeCamera);
         }
         VBox left = (VBox) scanBar.getParent();
         left.getChildren().add(left.getChildren().indexOf(scanBar) + 1, cameraPanel);
@@ -1179,11 +1178,6 @@ public final class BillingPane extends BorderPane implements LineActions {
     /** A pack the pharmacist picked from the camera's suggestions: one pack, earliest expiry first. */
     private void addSuggested(Product p) {
         change(() -> draft.addProduct(p, p.packSize()));
-    }
-
-    private String currentItemName() {
-        int i = selectedLine();
-        return i >= 0 && i < draft.lines().size() ? draft.lines().get(i).productName() : "";
     }
 
     // ---------------------------------------------------------------- small builders
