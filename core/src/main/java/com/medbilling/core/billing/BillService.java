@@ -129,29 +129,57 @@ public final class BillService {
                 Timestamps.format(day.atStartOfDay()), Timestamps.format(day.plusDays(1).atStartOfDay()));
     }
 
+    /** A cancelled bill and when it was cancelled; {@code at} is null if it was cancelled before that was kept. */
+    public record Cancellation(Bill bill, LocalDateTime at) {
+    }
+
+    /**
+     * The cancelled bills a day end needs: those made on the day and those cancelled on it, whichever day they were
+     * made, each with when it was cancelled, in number order.
+     */
+    public List<Cancellation> cancellationsFor(LocalDate day) {
+        String from = Timestamps.format(day.atStartOfDay());
+        String to = Timestamps.format(day.plusDays(1).atStartOfDay());
+        return select("SELECT * FROM bills WHERE cancelled = 1 AND ((created_at >= ? AND created_at < ?)"
+                + " OR (cancelled_at >= ? AND cancelled_at < ?)) ORDER BY bill_no",
+                (c, rs) -> new Cancellation(bill(c, rs), Timestamps.parse(rs.getString("cancelled_at"))),
+                from, to, from, to);
+    }
+
     private List<Bill> select(String sql, String... params) {
+        return select(sql, BillService::bill, params);
+    }
+
+    private interface RowReader<T> {
+        T read(Connection c, ResultSet rs) throws SQLException;
+    }
+
+    private <T> List<T> select(String sql, RowReader<T> reader, String... params) {
         return db.query(c -> {
-            List<Bill> result = new ArrayList<>();
+            List<T> result = new ArrayList<>();
             try (PreparedStatement s = c.prepareStatement(sql)) {
                 for (int i = 0; i < params.length; i++) {
                     s.setString(i + 1, params[i]);
                 }
                 try (ResultSet rs = s.executeQuery()) {
                     while (rs.next()) {
-                        UUID id = UUID.fromString(rs.getString("id"));
-                        List<BillLine> lines = lines(c, id);
-                        result.add(new Bill(id, rs.getString("bill_no"),
-                                Timestamps.parse(rs.getString("created_at")), rs.getString("customer_phone"),
-                                rs.getString("customer_name"),
-                                new Prescription(rs.getString("patient_name"), rs.getString("patient_address"),
-                                        rs.getString("doctor_name"), rs.getString("doctor_address")),
-                                lines, BillCalculator.calculate(lines), rs.getInt("cancelled") == 1,
-                                PaymentMode.parse(rs.getString("payment_mode")), rs.getString("billed_by")));
+                        result.add(reader.read(c, rs));
                     }
                 }
             }
             return result;
         });
+    }
+
+    private static Bill bill(Connection c, ResultSet rs) throws SQLException {
+        UUID id = UUID.fromString(rs.getString("id"));
+        List<BillLine> lines = lines(c, id);
+        return new Bill(id, rs.getString("bill_no"), Timestamps.parse(rs.getString("created_at")),
+                rs.getString("customer_phone"), rs.getString("customer_name"),
+                new Prescription(rs.getString("patient_name"), rs.getString("patient_address"),
+                        rs.getString("doctor_name"), rs.getString("doctor_address")),
+                lines, BillCalculator.calculate(lines), rs.getInt("cancelled") == 1,
+                PaymentMode.parse(rs.getString("payment_mode")), rs.getString("billed_by"));
     }
 
     private static List<BillLine> lines(Connection c, UUID billId) throws SQLException {

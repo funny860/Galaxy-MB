@@ -170,8 +170,10 @@ invoice and choose **Add row**. The rows are checked as an invoice file is, then
 ## Day end
 
 On **Bills**, switch to **Day end** to see a day's takings by payment (Cash, UPI, Card), by counter, by staff
-and by GST slab, with discounts given. Cancelled bills are listed but left out of the totals. **Print day end**
-prints it on the receipt printer; **Save as CSV** saves a file that opens in Excel.
+and by GST slab, with discounts given. A bill cancelled on the day it was made is listed but left out of the
+totals. A bill from an earlier day that is cancelled today stays in its own day's totals and is listed today under
+**Refunds for earlier bills**; **Net collected** is today's takings less those refunds, by payment mode too.
+**Print day end** prints it on the receipt printer; **Save as CSV** saves a file that opens in Excel.
 
 Bills saved before payment modes existed count as Cash.
 

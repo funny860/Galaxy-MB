@@ -26,7 +26,19 @@ public final class DayEndCsv {
         csv.printRecord("Total", "Discount given", "", day.discount().toPlainString(), "", "", "");
         csv.printRecord("Total", "Round off", "", day.roundOff().toPlainString(), "", "", "");
         csv.printRecord("Total", "Collected", day.bills(), day.collected().toPlainString(), "", "", "");
+        csv.printRecord("Total", "Refunds for earlier bills", day.refunds().size(),
+                day.refundAmount().negate().toPlainString(), "", "", "");
+        csv.printRecord("Total", "Net collected", "", day.net().toPlainString(), "", "", "");
         rows(csv, "Payment", day.byMode());
+        for (DayEnd.Refund r : day.refunds()) {
+            csv.printRecord("Refund", r.billNo() + " (made " + r.madeOn().format(DATE) + ", " + r.mode().label() + ")",
+                    1, r.amount().negate().toPlainString(), "", "", "");
+        }
+        if (!day.refunds().isEmpty()) {
+            for (DayEnd.Row r : day.netByMode()) {
+                csv.printRecord("Net by payment", r.name(), "", r.amount().toPlainString(), "", "", "");
+            }
+        }
         rows(csv, "Counter", day.byCounter());
         rows(csv, "Staff", day.byStaff());
         for (GstSlab s : day.gst()) {

@@ -7,6 +7,7 @@ import static com.medbilling.core.TestData.TODAY;
 import static com.medbilling.core.TestData.batch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.medbilling.core.catalog.ProductRepository;
 import com.medbilling.core.customer.CustomerRepository;
@@ -16,6 +17,7 @@ import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
 import com.medbilling.core.stock.StockException;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -154,6 +156,29 @@ class BillServiceTest {
         }
         assertThat(bills.billsOn(TODAY)).extracting(Bill::billNo).containsExactly("26-27/000001", "26-27/000002");
         assertThat(bills.billsOn(TODAY.plusDays(1))).isEmpty();
+    }
+
+    @Test
+    void cancellationsForADayAreTheBillsMadeOrCancelledThatDayWithWhenEachWasCancelled() {
+        Clock yesterday = Clock.offset(CLOCK, Duration.ofDays(-1));
+        BillDraft d1 = new BillDraft(batches, yesterday);
+        d1.addProduct(DOLO, 10);
+        Bill old = new BillService(db, batches, customers, yesterday).finalizeBill(d1);
+        BillDraft d2 = draft();
+        d2.addProduct(DOLO, 5);
+        bills.finalizeBill(d2);   // kept
+        BillDraft d3 = draft();
+        d3.addProduct(DOLO, 5);
+        Bill sameDay = bills.finalizeBill(d3);
+        bills.cancel(old.billNo());
+        bills.cancel(sameDay.billNo());
+        LocalDateTime now = LocalDateTime.of(2026, 12, 17, 14, 0);
+        assertThat(bills.cancellationsFor(TODAY)).extracting(x -> x.bill().billNo(), BillService.Cancellation::at)
+                .containsExactly(tuple("26-27/000001", now), tuple("26-27/000003", now));
+        assertThat(bills.cancellationsFor(TODAY.minusDays(1)))
+                .extracting(x -> x.bill().billNo(), BillService.Cancellation::at)
+                .containsExactly(tuple("26-27/000001", now));
+        assertThat(bills.cancellationsFor(TODAY.plusDays(1))).isEmpty();
     }
 
     @Test

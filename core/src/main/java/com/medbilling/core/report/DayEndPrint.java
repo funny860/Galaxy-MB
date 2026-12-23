@@ -28,7 +28,24 @@ public final class DayEndPrint {
         out.add(lr("Discount given", day.discount().isZero() ? "0.00" : "-" + day.discount().toPlainString(), w));
         out.add(lr("Round off", day.roundOff().toPlainString(), w));
         out.add(lr("Collected Rs.", day.collected().toPlainString(), w));
+        if (!day.refunds().isEmpty()) {
+            out.add(lr("Refunds Rs.", day.refundAmount().negate().toPlainString(), w));
+            out.add(lr("Net collected Rs.", day.net().toPlainString(), w));
+        }
         section(out, "By payment", day.byMode(), w);
+        if (!day.refunds().isEmpty()) {
+            out.add(dashes);
+            out.add(cut("Refunds for earlier bills", w));
+            for (DayEnd.Refund r : day.refunds()) {
+                out.add(lr(r.billNo(), r.amount().negate().toPlainString(), w));
+                out.add(cut("  Made " + r.madeOn().format(DATE) + ", paid by " + r.mode().label(), w));
+            }
+            out.add(dashes);
+            out.add("Net by payment");
+            for (DayEnd.Row r : day.netByMode()) {
+                out.add(lr(r.name(), r.amount().toPlainString(), w));
+            }
+        }
         section(out, "By counter", day.byCounter(), w);
         section(out, "By staff", day.byStaff(), w);
         if (!day.gst().isEmpty()) {
