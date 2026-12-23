@@ -3,9 +3,11 @@ package com.medbilling.desktop;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.sync.CounterInfo;
+import com.medbilling.core.sync.HubLink;
 import com.medbilling.core.sync.ShopKey;
 import com.medbilling.core.sync.SyncClient;
 import com.medbilling.core.sync.SyncServer;
+import com.medbilling.core.sync.SyncStatus;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.LocalDate;
@@ -33,7 +35,7 @@ import org.kordamp.ikonli.feather.Feather;
 
 /**
  * Settings › Counters. On its own a PC can become the main counter or join one; the main counter shows its shop key
- * and who joined; a joined counter shows its number and takes a new address or key.
+ * and who joined, and syncs with the shop hub; a joined counter shows its number and takes a new address or key.
  */
 public final class CountersPane extends VBox {
     private final Services services;
@@ -51,6 +53,9 @@ public final class CountersPane extends VBox {
     private final TextField shopKeyField = new TextField();
     private final Button saveCounterButton = new Button("Save");
     private final Label countersMessage = new Label();
+    private final TextField hubAddressField = new TextField();
+    private final CheckBox hubToggle = new CheckBox("Sync with the shop hub");
+    private final Label hubStatus = new Label();
     private final VBox mainFace;
     private final VBox joinedFace;
     private final javafx.animation.Timeline refresher =
@@ -104,13 +109,31 @@ public final class CountersPane extends VBox {
         countersMessage.managedProperty().bind(countersMessage.textProperty().isNotEmpty());
         countersMessage.visibleProperty().bind(countersMessage.textProperty().isNotEmpty());
 
+        hubAddressField.setId("hubAddressField");
+        hubAddressField.setPromptText("e.g. hub.example.com");
+        hubToggle.setId("hubToggle");
+        hubToggle.getStyleClass().add("hub-toggle");
+        hubToggle.setOnAction(e -> turnHub(hubToggle.isSelected()));
+        hubStatus.setId("hubStatus");
+        hubStatus.getStyleClass().add("muted");
+        hubStatus.setWrapText(true);
+        hubStatus.managedProperty().bind(hubStatus.textProperty().isNotEmpty());
+        hubStatus.visibleProperty().bind(hubStatus.textProperty().isNotEmpty());
+        Label hubNote = new Label("A server on the internet that keeps a copy of the shop. Laptops away from the "
+                + "shop join it with its address and the shop key.");
+        hubNote.getStyleClass().add("muted");
+        hubNote.setWrapText(true);
+        VBox hubGroup = new VBox(8, fieldLabel("Shop hub"), hubNote, row("Shop hub address", hubAddressField),
+                hubToggle, hubStatus);
+        hubGroup.setId("hubGroup");
+
         HBox keyRow = new HBox(8, shopKeyLabel, copyShopKeyButton, changeShopKeyButton);
         keyRow.setAlignment(Pos.CENTER_LEFT);
         Label keyNote = new Label("Type this key on each PC that joins.");
         keyNote.getStyleClass().add("muted");
         keyNote.setWrapText(true);
         mainFace = new VBox(8, fieldLabel("Shop key"), keyRow, keyNote, fieldLabel("Counters that joined"),
-                countersList);
+                countersList, hubGroup);
         joinedFace = new VBox(8, counterInfo, row("Main counter address", mainAddressField),
                 row("Shop key", shopKeyField), saveCounterButton);
         getChildren().addAll(allowJoinToggle, standaloneNote, mainFace, joinButton, joinedFace, countersMessage);
@@ -132,6 +155,8 @@ public final class CountersPane extends VBox {
         String key = settings.get("counter.shop_key", "");
         if (role == CounterRole.MAIN) {
             shopKeyLabel.setText(ShopKey.display(key));
+            hubAddressField.setText(settings.get(HubLink.ADDRESS, ""));
+            showHub(Boolean.parseBoolean(settings.get(HubLink.ON, "false")));
             refreshCounters();
         }
         if (role == CounterRole.JOINED) {
@@ -211,9 +236,57 @@ public final class CountersPane extends VBox {
         showFace();
     }
 
+    private void turnHub(boolean on) {
+        SettingsRepository settings = services.settings();
+        if (on) {
+            String address = hubAddressField.getText().strip();
+            if (address.isEmpty()) {
+                hubToggle.setSelected(false);
+                message("Type the shop hub's address", "error");
+                return;
+            }
+            settings.put(HubLink.ADDRESS, SyncClient.withPort(address));
+            hubAddressField.setText(settings.get(HubLink.ADDRESS, ""));
+        }
+        settings.put(HubLink.ON, Boolean.toString(on));
+        clearMessage();
+        control.hubChanged();
+        showHub(on);
+    }
+
+    private void showHub(boolean on) {
+        hubToggle.setSelected(on);
+        hubAddressField.setDisable(on);
+        hubStatus.setText(on ? hubText(control.hubStatus(), LocalDate.now(services.clock())) : "");
+    }
+
+    /** How the main counter is keeping up with the shop hub, in a sentence or two. */
+    static String hubText(SyncStatus status, LocalDate today) {
+        if (status == null) {
+            return "Connecting to the shop hub";
+        }
+        if (status.connected()) {
+            return status.lastContact() == null ? "In sync."
+                    : "In sync. Last synced " + StatusText.when(status.lastContact(), today) + ".";
+        }
+        if ("Wrong shop key".equals(status.problem())) {
+            return "The shop hub has another shop key. Start the hub again with this shop's key.";
+        }
+        String text = status.problem() + (status.lastContact() == null ? ""
+                : " since " + StatusText.when(status.lastContact(), today)) + ". Billing continues.";
+        return switch (status.unsentBills()) {
+            case 0 -> text;
+            case 1 -> text + " 1 bill to send.";
+            default -> text + " " + status.unsentBills() + " bills to send.";
+        };
+    }
+
     private void refreshCounters() {
         if (services.settings().counterRole() != CounterRole.MAIN) {
             return;
+        }
+        if (hubToggle.isSelected()) {
+            hubStatus.setText(hubText(control.hubStatus(), LocalDate.now(services.clock())));
         }
         LocalDate today = LocalDate.now(services.clock());
         List<String> lines = control.counters().stream()
