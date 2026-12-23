@@ -29,7 +29,9 @@ import org.opencv.imgproc.Imgproc;
 /**
  * Suggests which taught pack a picture shows. Each photo's ORB features are matched to the picture's; matches
  * that pass the ratio test must also agree on one perspective (a RANSAC homography), and the number that do is the
- * match strength. Up to three items are suggested, strongest first; none when nothing agrees well enough.
+ * match strength. A match found in the very same spot of the photo and the picture is left out: with a fixed camera
+ * that is the shop behind the pack, which is in every photo. Up to three items are suggested, strongest first; none
+ * when nothing agrees well enough.
  */
 public final class PackMatcher {
     public static final int MAX_SUGGESTIONS = 3;
@@ -41,6 +43,11 @@ public final class PackMatcher {
     private static final int FEATURES = 1000;
     private static final double RATIO = 0.75;
     private static final double RANSAC_PIXELS = 5.0;
+    /**
+     * A point that sits within this many pixels of the same spot in the photo and in the picture belongs to what stays
+     * still behind a fixed camera (shelves, the counter), not to a pack held up by hand, so it is not counted.
+     */
+    static final double STILL_PIXELS = 4.0;
 
     private final PackPhotoRepository photos;
     private final Map<UUID, Taught> index = new LinkedHashMap<>();
@@ -113,14 +120,18 @@ public final class PackMatcher {
                 byPhotoPoint.merge(m[0].trainIdx, m[0], (a, b) -> a.distance <= b.distance ? a : b);
             }
         }
-        if (byPhotoPoint.size() < MIN_POINTS) {
-            return 0;
-        }
         List<Point> from = new ArrayList<>();
         List<Point> to = new ArrayList<>();
         for (DMatch m : byPhotoPoint.values()) {
-            from.add(photo.points[m.trainIdx]);
-            to.add(query.points[m.queryIdx]);
+            Point p = photo.points[m.trainIdx];
+            Point q = query.points[m.queryIdx];
+            if (Math.hypot(p.x - q.x, p.y - q.y) > STILL_PIXELS) {    // in the same spot: the shop, not the pack
+                from.add(p);
+                to.add(q);
+            }
+        }
+        if (from.size() < MIN_POINTS) {
+            return 0;
         }
         MatOfPoint2f src = new MatOfPoint2f(from.toArray(new Point[0]));
         MatOfPoint2f dst = new MatOfPoint2f(to.toArray(new Point[0]));

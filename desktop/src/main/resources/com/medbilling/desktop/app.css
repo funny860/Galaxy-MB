@@ -1093,3 +1093,14 @@
     -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
     -fx-font-size: 1.25em;
 }
+
+
+/* Camera: the box on the picture that shows where to hold the pack */
+
+.camera-guide {
+    -fx-border-color: -mb-sheet;
+    -fx-border-width: 2;
+    -fx-border-style: segments(6, 4);
+    -fx-border-radius: 0.25em;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 3, 0, 0, 0);
+}

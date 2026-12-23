@@ -24,13 +24,22 @@ public final class LinkCodeDialog {
     }
 
     public static Optional<Product> show(Window owner, String code, ProductSearch search) {
-        return pick(owner, "New barcode", "Code " + code + " is new. Which medicine is it? It will be recognised "
-                + "from now on.", "Link code", "", null, search);
+        return ask(owner, "New barcode", "Code " + code + " is new. Which medicine is it? It will be recognised "
+                + "from now on.", "Link code", null, search, true);
     }
 
-    /** Asks for one medicine by name search; {@code picture} (may be null) is shown above the search. */
-    public static Optional<Product> pick(Window owner, String title, String introText, String okText,
-            String startWith, Node picture, ProductSearch search) {
+    /**
+     * Asks for one medicine by name search, with {@code picture} (may be null) shown above the search. The search
+     * starts empty and nothing is chosen until the pharmacist taps a medicine in the list.
+     */
+    public static Optional<Product> pick(Window owner, String title, String introText, String okText, Node picture,
+            ProductSearch search) {
+        return ask(owner, title, introText, okText, picture, search, false);
+    }
+
+    /** The dialog; {@code firstFound} chooses the first medicine found as the pharmacist types. */
+    private static Optional<Product> ask(Window owner, String title, String introText, String okText, Node picture,
+            ProductSearch search, boolean firstFound) {
         Dialog<Product> dialog = new Dialog<>();
         dialog.initOwner(owner);
         dialog.setTitle(title);
@@ -53,7 +62,8 @@ public final class LinkCodeDialog {
         });
         query.textProperty().addListener((obs, old, now) -> {
             results.getItems().setAll(now.isBlank() ? List.of() : search.search(now, 20));
-            if (!results.getItems().isEmpty()) {
+            results.getSelectionModel().clearSelection();
+            if (firstFound && !results.getItems().isEmpty()) {
                 results.getSelectionModel().select(0);
             }
         });
@@ -73,7 +83,6 @@ public final class LinkCodeDialog {
             }
         });
 
-        query.setText(startWith == null ? "" : startWith);
         VBox content = picture == null ? new VBox(10, intro, query, results) : new VBox(10, picture, intro, query,
                 results);
         dialog.getDialogPane().setContent(content);

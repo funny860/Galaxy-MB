@@ -139,14 +139,16 @@ on the main counter.
 
 ## Camera
 
-Plug in a webcam and tap the camera button at the left end of the scan box in Billing. Hold a pack's barcode or
-QR code up to it: the pack is added once, even if it stays in view, and a second pack of the same medicine is
-added when it is shown again. To use another camera, or none, open **Settings** and choose under **Camera**.
+Plug in a webcam and tap the camera button at the left end of the scan box in Billing. Hold one pack at a time
+inside the box on the picture, with its barcode towards the camera: the pack is added once, even if it stays in
+view, and a second pack of the same medicine is added when it is shown again. All the codes read on a pack add it
+once. A QR code that only holds a web link is never used or linked. To use another camera, or none, open
+**Settings** and choose under **Camera**.
 
-For a pack whose code won't read, tap **What is this?**. The app suggests up to three medicines from photos of
-packs the shop has taught it, and adds nothing until you tap one. To teach it a pack, tap **Teach this pack**,
-pick the medicine, and save the photo. Photos taught on one counter reach every counter. Suggestions get better
-with a few photos of each pack, taken the way packs are held at the counter.
+For a pack whose code won't read, hold it inside the box and tap **What is this?**. The app suggests up to three
+medicines from photos of packs the shop has taught it, and adds nothing until you tap one. To teach it a pack,
+tap **Teach this pack**, search for the medicine, tap it, and save the photo. Photos taught on one counter reach
+every counter. Suggestions get better with a few photos of each pack, taken the way packs are held at the counter.
 
 The camera can't tell loose tablets apart.
 

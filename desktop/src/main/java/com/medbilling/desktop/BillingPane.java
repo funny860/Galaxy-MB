@@ -16,13 +16,17 @@ import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.Expiry;
 import com.medbilling.core.stock.Quantity;
 import com.medbilling.core.vision.CameraSetting;
+import com.medbilling.core.vision.CodeDebounce;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.IntFunction;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
@@ -102,7 +106,12 @@ public final class BillingPane extends BorderPane implements LineActions {
     private final Button cameraButton = iconButton(Feather.CAMERA, "Camera");
     private IntFunction<CameraSource> cameras = OpenCvCamera::new;
     private CameraPanel cameraPanel;
+    /** A pack from the camera is being added, perhaps with a question open about its code. */
     private boolean cameraCodeOpen;
+    /** The codes of the pack being added from the camera. */
+    private List<String> cameraPackCodes = List.of();
+    /** Packs the camera read while a question about another pack was open; added once it is answered. */
+    private final Deque<List<String>> cameraWaiting = new ArrayDeque<>();
     private final ToggleGroup payGroup = new ToggleGroup();
 
     public BillingPane(Services services) {
@@ -1073,8 +1082,7 @@ public final class BillingPane extends BorderPane implements LineActions {
             return;
         }
         if (cameraPanel == null) {
-            cameraPanel = new CameraPanel(services, this::scanFromCamera, this::addSuggested, this::currentItemName,
-                    this::closeCamera);
+            cameraPanel = new CameraPanel(services, this::scanFromCamera, this::addSuggested, this::closeCamera);
         }
         VBox left = (VBox) scanBar.getParent();
         left.getChildren().add(left.getChildren().indexOf(scanBar) + 1, cameraPanel);
@@ -1093,32 +1101,83 @@ public final class BillingPane extends BorderPane implements LineActions {
         scanField.requestFocus();
     }
 
-    /** A code the camera read: handled exactly like a code scanned into the scan box. */
-    private void scanFromCamera(String code) {
+    /**
+     * The codes the camera read on one pack: the pack is added once, like one scan. A pack read while a question
+     * about another pack's code is open waits for the answer and is added after it.
+     */
+    private void scanFromCamera(List<String> codes) {
         if (cameraCodeOpen) {
-            return;                             // the pharmacist is answering about an earlier code
+            if (!CodeDebounce.samePack(codes, cameraPackCodes)) {
+                cameraWaiting.add(codes);
+            }
+            return;
         }
         cameraCodeOpen = true;
         try {
-            if (!handleHit(services.scanner().resolve(code), code)) {
-                error("The camera read a code that is not a medicine's code. Scan the pack's barcode, or type its "
-                        + "name.");
+            addCameraPack(codes);
+            while (!cameraWaiting.isEmpty()) {
+                addCameraPack(cameraWaiting.poll());
+            }
+        } finally {
+            cameraCodeOpen = false;
+            cameraPackCodes = List.of();
+        }
+    }
+
+    /**
+     * Adds one pack for its codes: the first code that names a medicine, or else a question about its first code.
+     * Codes that are not a medicine's code (a web link in a QR code) are never used or linked from the camera.
+     */
+    private void addCameraPack(List<String> codes) {
+        cameraPackCodes = codes;
+        try {
+            List<String> packCodes = codes.stream().filter(CodeDebounce::isPackCode).toList();
+            if (packCodes.isEmpty()) {
+                return;
+            }
+            String used = null;
+            ScanResult usedResult = null;
+            String alsoInView = null;
+            for (String code : packCodes) {
+                ScanResult result = services.scanner().resolve(code);
+                Optional<UUID> product = productOf(result);
+                if (product.isEmpty()) {
+                    continue;
+                }
+                if (usedResult == null) {
+                    used = code;
+                    usedResult = result;
+                } else if (alsoInView == null && !product.equals(productOf(usedResult))) {
+                    alsoInView = services.products().findById(product.get()).map(Product::name).orElse(null);
+                }
+            }
+            if (usedResult == null) {
+                used = packCodes.get(0);
+                usedResult = services.scanner().resolve(used);
+            }
+            handleHit(usedResult, used);
+            if (alsoInView != null) {
+                String added = productOf(usedResult).flatMap(services.products()::findById).map(Product::name)
+                        .orElse("one pack");
+                cameraPanel.note("Two medicines were in view, so only " + added + " was added. Take both away, "
+                        + "then show " + alsoInView + " on its own.", "error");
             }
         } catch (RuntimeException e) {
             error(e.getMessage());
-        } finally {
-            cameraCodeOpen = false;
         }
+    }
+
+    private Optional<UUID> productOf(ScanResult result) {
+        return switch (result) {
+            case ScanResult.BatchHit hit -> services.batches().findById(hit.batchId()).map(Batch::productId);
+            case ScanResult.ProductHit hit -> Optional.of(hit.productId());
+            case ScanResult.Unknown unknown -> Optional.empty();
+        };
     }
 
     /** A pack the pharmacist picked from the camera's suggestions: one pack, earliest expiry first. */
     private void addSuggested(Product p) {
         change(() -> draft.addProduct(p, p.packSize()));
-    }
-
-    private String currentItemName() {
-        int i = selectedLine();
-        return i >= 0 && i < draft.lines().size() ? draft.lines().get(i).productName() : "";
     }
 
     // ---------------------------------------------------------------- small builders

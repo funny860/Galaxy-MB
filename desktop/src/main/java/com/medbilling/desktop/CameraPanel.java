@@ -3,10 +3,12 @@ package com.medbilling.desktop;
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.vision.CodeDebounce;
 import com.medbilling.core.vision.FrameDecoder;
+import com.medbilling.core.vision.PackBox;
 import com.medbilling.core.vision.PackMatcher;
 import com.medbilling.core.vision.PackPhotoRepository;
 import com.medbilling.core.vision.PackSuggestion;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.util.List;
@@ -15,8 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.function.Supplier;
 import javafx.application.Platform;
+import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
@@ -30,17 +32,22 @@ import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import org.kordamp.ikonli.feather.Feather;
 
 /**
- * The live camera beside the scan box. Codes it reads go to the bill exactly like scans, each pack once while it is
- * in view. "What is this?" suggests items from photos of packs the shop has taught; nothing is added until the
- * pharmacist taps one. "Teach this pack" keeps the picture for an item picked by search.
+ * The live camera beside the scan box. The codes it reads on a pack go to the bill like one scan, each pack once
+ * while it is in view; a code that is not a medicine's code, such as a web link in a QR code, is not used.
+ * "What is this?" suggests items from photos of packs the shop has taught; nothing is added until the pharmacist
+ * taps one. "Teach this pack" keeps the picture inside the box for an item the pharmacist picks by search.
  */
 final class CameraPanel extends HBox {
-    static final String READY = "Hold the barcode or QR code up to the camera. Each pack is added once.";
+    static final String READY = "Hold one pack at a time inside the box, with its barcode towards the camera. "
+            + "Each pack is added once.";
+    static final String NOT_A_PACK_CODE = "That code is not a medicine's barcode, so nothing was added. Show the "
+            + "pack's barcode, or type its name.";
     private static final int PREVIEW_WIDTH = 480;
 
     private final Services services;
@@ -48,11 +55,11 @@ final class CameraPanel extends HBox {
     private final PackMatcher matcher;
     private final FrameDecoder decoder = new FrameDecoder();
     private final CodeDebounce debounce;
-    private final Consumer<String> onCode;
+    private final Consumer<List<String>> onPack;
     private final Consumer<Product> onPick;
-    private final Supplier<String> currentItem;
 
     private final ImageView preview = new ImageView();
+    private final Region guide = new Region();
     private final Label message = new Label();
     private final Button identifyButton = new Button("What is this?");
     private final Button teachButton = new Button("Teach this pack");
@@ -64,25 +71,42 @@ final class CameraPanel extends HBox {
     private volatile BufferedImage latest;
     private Thread worker;
     private WritableImage canvas;
+    /** When the camera last read a medicine's code, and only other codes; used on the camera's thread only. */
+    private Long packCodeAt;
+    private Long otherCodesAt;
+    /** A picture is showing, so there is something to look at or teach. */
+    private boolean previewing;
+    /** "What is this?" is still looking; its buttons stay off until the answer comes. */
+    private boolean matching;
+    /** The message is a note about what the camera read, shown until the next pack comes into view. */
+    private boolean noting;
 
-    CameraPanel(Services services, Consumer<String> onCode, Consumer<Product> onPick, Supplier<String> currentItem,
-            Runnable onClose) {
+    /**
+     * {@code onPack} gets the codes read on one pack, to be billed once; {@code onPick} the item the pharmacist
+     * tapped among the suggestions.
+     */
+    CameraPanel(Services services, Consumer<List<String>> onPack, Consumer<Product> onPick, Runnable onClose) {
         this.services = services;
         this.photos = new PackPhotoRepository(services.db(), services.clock());
         this.matcher = new PackMatcher(photos);
         this.debounce = new CodeDebounce(services.clock());
-        this.onCode = onCode;
+        this.onPack = onPack;
         this.onPick = onPick;
-        this.currentItem = currentItem;
         setId("cameraPanel");
         getStyleClass().addAll("sheet", "camera-panel");
 
         preview.setPreserveRatio(true);
-        StackPane previewBox = new StackPane(preview);
+        guide.setId("cameraGuide");
+        guide.getStyleClass().add("camera-guide");
+        guide.setManaged(false);
+        guide.setMouseTransparent(true);
+        guide.setVisible(false);
+        StackPane previewBox = new StackPane(preview, guide);
         previewBox.getStyleClass().add("camera-preview");
         previewBox.setMinSize(StackPane.USE_PREF_SIZE, StackPane.USE_PREF_SIZE);
         preview.fitWidthProperty().bind(previewBox.widthProperty());
         preview.fitHeightProperty().bind(previewBox.heightProperty());
+        preview.boundsInParentProperty().addListener((obs, old, now) -> placeGuide());
 
         message.setId("cameraMessage");
         message.getStyleClass().add("camera-message");
@@ -120,8 +144,11 @@ final class CameraPanel extends HBox {
         Thread previous = worker;
         latest = null;
         debounce.reset();
+        packCodeAt = null;
+        otherCodesAt = null;
         preview.setImage(null);
         canvas = null;
+        placeGuide();
         say("Starting the camera\u2026", null);
         setReady(false);
         worker = new Thread(() -> {
@@ -186,13 +213,7 @@ final class CameraPanel extends HBox {
                 misses = 0;
                 latest = frame;
                 showFrame(frame, gen);
-                for (String code : debounce.accept(decoder.decode(frame))) {
-                    Platform.runLater(() -> {
-                        if (current(gen)) {
-                            onCode.accept(code);
-                        }
-                    });
-                }
+                read(decoder.decode(frame), gen);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -204,6 +225,44 @@ final class CameraPanel extends HBox {
             });
         } finally {
             camera.close();
+        }
+    }
+
+    /**
+     * Sends a pack that has just come into view to the bill. Says once when only codes that are not a medicine's are
+     * in view, unless a medicine's code was read moments ago (its barcode can drop out of focus while its QR code
+     * is still read).
+     */
+    private void read(List<String> codes, int gen) {
+        long now = services.clock().millis();
+        boolean packCodeRead = codes.stream().anyMatch(CodeDebounce::isPackCode);
+        if (packCodeRead) {
+            packCodeAt = now;
+        }
+        List<String> pack = debounce.accept(codes);
+        if (!pack.isEmpty()) {
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    if (noting) {
+                        say(READY, null);
+                    }
+                    onPack.accept(pack);
+                }
+            });
+            return;
+        }
+        if (codes.isEmpty() || packCodeRead) {
+            return;
+        }
+        boolean newlyInView = otherCodesAt == null || now - otherCodesAt > CodeDebounce.AWAY_MILLIS;
+        boolean packLately = packCodeAt != null && now - packCodeAt <= CodeDebounce.AWAY_MILLIS;
+        otherCodesAt = now;
+        if (newlyInView && !packLately) {
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    note(NOT_A_PACK_CODE, null);
+                }
+            });
         }
     }
 
@@ -235,15 +294,39 @@ final class CameraPanel extends HBox {
         if (canvas == null || canvas.getWidth() != f.width() || canvas.getHeight() != f.height()) {
             canvas = new WritableImage(f.width(), f.height());
             preview.setImage(canvas);
+            placeGuide();
         }
         canvas.getPixelWriter().setPixels(0, 0, f.width(), f.height(), PixelFormat.getIntArgbInstance(), f.pixels(),
                 0, f.width());
         setReady(true);
     }
 
+    /** Draws the box over the picture where {@link PackBox} is, at the size the picture is shown. */
+    private void placeGuide() {
+        if (preview.getImage() == null) {
+            guide.setVisible(false);
+            return;
+        }
+        double w = preview.getImage().getWidth();
+        double h = preview.getImage().getHeight();
+        Bounds shown = preview.getBoundsInParent();
+        Rectangle box = PackBox.in((int) w, (int) h);
+        double sx = shown.getWidth() / w;
+        double sy = shown.getHeight() / h;
+        guide.resizeRelocate(shown.getMinX() + box.x * sx, shown.getMinY() + box.y * sy, box.width * sx,
+                box.height * sy);
+        guide.setVisible(true);
+    }
+
     private void setReady(boolean ready) {
-        identifyButton.setDisable(!ready);
-        teachButton.setDisable(!ready);
+        previewing = ready;
+        identifyButton.setDisable(!previewing || matching);
+        teachButton.setDisable(!previewing || matching);
+    }
+
+    private void setMatching(boolean now) {
+        matching = now;
+        setReady(previewing);
     }
 
     // ---------------------------------------------------------------- recognising and teaching
@@ -255,12 +338,12 @@ final class CameraPanel extends HBox {
             return;
         }
         say("Looking at the pack\u2026", null);
-        identifyButton.setDisable(true);
+        setMatching(true);
         services.background().execute(() -> {
             List<PackSuggestion> found;
             String problem = null;
             try {
-                found = matcher.match(frame);
+                found = matcher.match(PackBox.crop(frame));
             } catch (RuntimeException e) {
                 found = List.of();
                 problem = e.getMessage();
@@ -272,7 +355,7 @@ final class CameraPanel extends HBox {
     }
 
     private void showSuggestions(List<PackSuggestion> found, String problem) {
-        identifyButton.setDisable(latest == null);
+        setMatching(false);
         if (problem != null) {
             say(problem, "error");
             return;
@@ -343,21 +426,23 @@ final class CameraPanel extends HBox {
             say("No picture yet. Hold the pack up to the camera and try again.", "error");
             return;
         }
-        ImageView photo = new ImageView(fxImage(frame));
+        BufferedImage inside = PackBox.crop(frame);
+        ImageView photo = new ImageView(fxImage(inside));
         photo.setPreserveRatio(true);
         StackPane photoBox = new StackPane(photo);
         photoBox.getStyleClass().add("teach-photo");
+        photoBox.setMinSize(StackPane.USE_PREF_SIZE, StackPane.USE_PREF_SIZE);     // the photo's size, not its own
         photo.fitWidthProperty().bind(photoBox.widthProperty());
         photo.fitHeightProperty().bind(photoBox.heightProperty());
         Optional<Product> chosen = LinkCodeDialog.pick(getScene() == null ? null : getScene().getWindow(),
-                "Teach this pack", "Which medicine is this pack? This photo is used to suggest it when the pack is "
-                        + "shown to the camera again.", "Save photo", currentItem.get(), photoBox,
-                services.search());
+                "Teach this pack", "Which medicine is this pack? Type its name, then tap it in the list. This photo "
+                        + "is used to suggest it when the pack is shown to the camera again.", "Save photo",
+                photoBox, services.search());
         if (chosen.isEmpty()) {
             return;
         }
         try {
-            photos.save(chosen.get().id(), frame);
+            photos.save(chosen.get().id(), inside);
             say("Photo saved for " + chosen.get().name() + ". It is suggested when this pack is shown again.", "ok");
         } catch (RuntimeException e) {
             say("The photo was not saved: " + e.getMessage(), "error");
@@ -366,7 +451,14 @@ final class CameraPanel extends HBox {
 
     // ---------------------------------------------------------------- small helpers
 
+    /** Says something about the pack just read, beside the picture, until the next pack comes into view. */
+    void note(String text, String style) {
+        say(text, style);
+        noting = true;
+    }
+
     private void say(String text, String style) {
+        noting = false;
         message.setText(text);
         message.getStyleClass().removeAll("message", "ok", "error");
         if (style != null) {
