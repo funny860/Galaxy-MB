@@ -241,8 +241,8 @@ public final class SyncServer {
     private void handle(HttpExchange ex, String purpose, Answer answer) {
         try {
             boolean seed = "seed".equals(purpose);
-            if (hub && seed == seeded()) {     // a hub is filled once, and answers nothing else until then
-                throw new Refused(409, seed ? HUB_FULL : HUB_EMPTY);
+            if (hub && seed && seeded()) {     // a hub is filled once: refused before a copy of a shop is read
+                throw new Refused(409, HUB_FULL);
             }
             byte[] body = readBody(ex, seed ? SEED_REQUEST : "sync".equals(purpose) ? SYNC_REQUEST : SMALL_REQUEST);
             SecretKey key = keys.get(settings.get("counter.shop_key", ""));
@@ -254,6 +254,9 @@ public final class SyncServer {
                 opened = Sealed.open(key, purpose, body);
             } catch (WrongKeyException e) {
                 throw new Refused(403, e.getMessage());
+            }
+            if (hub && !seed && !seeded()) {   // and answers nothing else until then
+                throw new Refused(409, HUB_EMPTY);
             }
             int end = seed ? lineEnd(opened) : opened.length;   // a seed is a line of JSON, then the shop's data
             JsonObject request = JsonParser.parseString(new String(opened, 0, end, UTF_8)).getAsJsonObject();
