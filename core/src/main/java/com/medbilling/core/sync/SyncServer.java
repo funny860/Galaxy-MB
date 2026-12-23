@@ -364,7 +364,7 @@ public final class SyncServer {
         ChangeLog.Page page = log.pageAfter(after, BATCH, BATCH_CHARS);
         List<Change> read = page.changes();
         JsonObject reply = new JsonObject();
-        reply.add("changes", Json.gson().toJsonTree(read.stream().filter(ch -> ch.counter() != counter).toList()));
+        reply.add("changes", Json.gson().toJsonTree(read.stream().filter(ch -> lacks(counter, ch)).toList()));
         reply.addProperty("upTo", read.isEmpty() ? after : read.get(read.size() - 1).seq());
         reply.addProperty("more", page.more());
         return reply.toString().getBytes(UTF_8);
@@ -416,6 +416,18 @@ public final class SyncServer {
                 return null;
             });
         }
+    }
+
+    /**
+     * Whether the counter asking lacks the change: it made every change of its own, and the main counter, asking a
+     * hub, sent it every change made in the shop (on the hub, counters below {@link #FIRST_HUB_COUNTER} reach it only
+     * through the main counter).
+     */
+    private boolean lacks(int asking, Change change) {
+        if (hub && asking == 1) {
+            return change.counter() >= FIRST_HUB_COUNTER;
+        }
+        return change.counter() != asking;
     }
 
     private int requireJoined(Request request) {

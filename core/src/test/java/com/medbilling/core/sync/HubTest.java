@@ -6,16 +6,23 @@ import static com.medbilling.core.sync.TestShop.DOLO_CSV;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
 import com.medbilling.core.db.Database;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -92,6 +99,85 @@ class HubTest {
     private SyncClient clientOf(TestShop counter) {
         return new SyncClient(counter.db, counter.applier, counter.log, counter.settings, CLOCK,
                 new InetSocketAddress(InetAddress.getLoopbackAddress(), mainServer.discoveryPort()));
+    }
+
+    /** A counter beside the main counter, joined to it over the shop network. */
+    private TestShop joinInShop(String name) throws IOException {
+        Database db = Database.open(dir.resolve(name + ".db"));
+        open.add(db);
+        SyncClient.join(db, CLOCK, "127.0.0.1:" + mainServer.port(), key, name);
+        return new TestShop(db, CLOCK);
+    }
+
+    private static int stockOf(TestShop counter) {
+        return counter.batches.findByShortCode("MB0000001").orElseThrow().unitsInStock();
+    }
+
+    @Test
+    void changesReachEveryCounterThroughTheHub() throws IOException {
+        TestShop c2 = joinInShop("c2");
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        TestShop laptop = joinLaptop("laptop");
+        SyncClient c2Sync = clientOf(c2);
+        SyncClient laptopSync = clientOf(laptop);
+
+        c2.sell(c2.dolo(), 20);
+        assertThat(c2Sync.syncOnce().connected()).isTrue();
+        assertThat(link.syncOnce().connected()).isTrue();
+        assertThat(laptopSync.syncOnce().connected()).isTrue();
+        assertThat(laptop.bills.findByNumber("26-27/C2-000001")).isPresent();
+        assertThat(stockOf(laptop)).isEqualTo(100);
+
+        laptop.sell(laptop.dolo(), 10);
+        laptop.customers.remember("9848012345", "Ravi Kumar");
+        laptop.staff.add("Asha", "2580", StaffRole.OWNER);
+        assertThat(laptopSync.syncOnce().unsentBills()).isZero();
+        assertThat(link.syncOnce()).isEqualTo(new SyncStatus(true, LocalDateTime.of(2026, 12, 17, 14, 0), 0, ""));
+        assertThat(c2Sync.syncOnce().connected()).isTrue();
+        for (TestShop counter : List.of(main, c2, laptop, hubData())) {
+            assertThat(counter.bills.findByNumber("26-27/C10-000001")).isPresent();
+            assertThat(counter.bills.findByNumber("26-27/C2-000001")).isPresent();
+            assertThat(stockOf(counter)).isEqualTo(90);
+            assertThat(counter.customers.nameFor("9848012345")).contains("Ravi Kumar");
+            assertThat(counter.staff.all()).extracting(Staff::name).containsExactly("Asha");
+        }
+    }
+
+    /** What the hub answers a counter that asks for every change after {@code after} and sends none. */
+    private List<Change> hubAnswers(int counter, long after) throws Exception {
+        JsonObject ask = new JsonObject();
+        ask.addProperty("counter", counter);
+        ask.addProperty("schema", main.db.schemaVersion());
+        ask.addProperty("sync", SyncServer.SYNC_VERSION);
+        ask.addProperty("after", after);
+        ask.add("changes", new JsonArray());
+        byte[] reply = SyncClient.post(SyncClient.newHttp(), hubAddr, "/sync", ShopKey.derive(key), "sync",
+                ask.toString().getBytes(StandardCharsets.UTF_8), Duration.ofSeconds(10));
+        return List.of(Json.gson().fromJson(SyncClient.json(reply).get("changes"), Change[].class));
+    }
+
+    @Test
+    void theHubSendsTheMainCounterOnlyWhatWasMadeAwayFromTheShop() throws Exception {
+        TestShop c2 = joinInShop("c2");
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        TestShop laptop = joinLaptop("laptop");
+        c2.sell(c2.dolo(), 20);
+        clientOf(c2).syncOnce();
+        link.syncOnce();
+        laptop.sell(laptop.dolo(), 10);
+        clientOf(laptop).syncOnce();
+        assertThat(hubAnswers(1, 0)).isNotEmpty().extracting(Change::counter).containsOnly(10);
+        assertThat(hubAnswers(10, 0)).extracting(Change::counter).contains(1, 2).doesNotContain(10);
+    }
+
+    @Test
+    void theMainCounterSendsTheHubOnlyWhatWasMadeInTheShop() {
+        List<Change> mixed = List.of(1, 2, 9, 10, 12).stream()
+                .map(n -> new Change(n, UUID.randomUUID(), n, "customer", "98480" + n, "{}", LocalDateTime.now(CLOCK)))
+                .toList();
+        assertThat(HubLink.shopSide(mixed)).extracting(Change::counter).containsExactly(1, 2, 9);
     }
 
     @Test
