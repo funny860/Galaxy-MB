@@ -258,4 +258,17 @@ class ItemsPaneTest extends ApplicationTest {
     private List<String> cutIn(String selector) {
         return ScreenChecks.cutIn(new ArrayList<>(lookup(selector).queryAll()));
     }
+
+    @Test
+    void listSaysWhatNeedsAttentionAndStockInPacks() {
+        TableView<ItemListing> table = lookup("#itemsTable").queryTableView();
+        assertThat(table.getColumns().get(3).getText()).isEqualTo("Needs attention");
+        List<String> stock = new ArrayList<>();
+        for (int i = 0; i < table.getItems().size(); i++) {
+            stock.add((String) table.getColumns().get(2).getCellData(i));
+        }
+        assertThat(stock).noneMatch(t -> t.matches(".*\\dx\\d.*"))
+                .anyMatch(t -> t.matches("\\d+ packs?( \\d+ \\w+)?"));
+        assertThat(cutIn("#itemsTable .column-header")).isEmpty();
+    }
 }

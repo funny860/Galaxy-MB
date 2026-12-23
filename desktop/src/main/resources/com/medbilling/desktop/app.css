@@ -1128,3 +1128,19 @@
 .button.camera-on .icon {
     -fx-icon-color: -mb-green-dark;
 }
+
+/* Items, Stock in, Bills and Day end: empty rows are plain, so a short table reads as a short list */
+.table-row-cell:empty, .table-row-cell:empty:hover, .table-row-cell:empty:selected,
+.list-cell:empty, .list-cell:empty:hover, .list-cell:empty:selected {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.table-row-cell:empty > .table-cell {
+    -fx-background-color: transparent;
+    -fx-border-color: transparent;
+}
+
+.table-row-cell:filled:selected .customer-cell .muted .text {
+    -fx-fill: -mb-muted;
+}

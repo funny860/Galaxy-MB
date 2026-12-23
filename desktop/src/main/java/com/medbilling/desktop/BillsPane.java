@@ -26,6 +26,7 @@ import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.geometry.HPos;
 import javafx.geometry.Pos;
+import javafx.geometry.VPos;
 import javafx.scene.Node;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -248,7 +249,7 @@ public final class BillsPane extends BorderPane {
         billsTable.getColumns().setAll(List.of(
                 text("Bill no", Bill::billNo),
                 text("Time", b -> b.createdAt().format(TIME).toLowerCase(Locale.ENGLISH)),
-                text("Customer", b -> (b.customerName() + " " + b.customerPhone()).strip()),
+                customerColumn(),
                 text("Items", b -> Integer.toString(b.lines().size())),
                 total, status));
         counterColumn.setCellValueFactory(c -> {
@@ -272,6 +273,41 @@ public final class BillsPane extends BorderPane {
         }
         counterColumn.setSortable(false);
         counterColumn.setReorderable(false);
+    }
+
+    /** The name, then the phone in muted grey; with no name the phone stands alone; a walk-in bill is blank. */
+    private static TableColumn<Bill, Bill> customerColumn() {
+        TableColumn<Bill, Bill> c = new TableColumn<>("Customer");
+        c.setCellValueFactory(p -> new ReadOnlyObjectWrapper<>(p.getValue()));
+        c.setCellFactory(col -> new TableCell<>() {
+            {
+                getStyleClass().add("customer-cell");
+            }
+
+            @Override
+            protected void updateItem(Bill bill, boolean empty) {
+                super.updateItem(bill, empty);
+                setText(null);
+                if (empty || bill == null) {
+                    setGraphic(null);
+                    return;
+                }
+                HBox box = new HBox(8);
+                box.setAlignment(Pos.CENTER_LEFT);
+                if (!bill.customerName().isBlank()) {
+                    box.getChildren().add(new Label(bill.customerName()));
+                }
+                if (!bill.customerPhone().isBlank()) {
+                    Label phone = new Label(bill.customerPhone());
+                    if (!box.getChildren().isEmpty()) {
+                        phone.getStyleClass().add("muted");
+                    }
+                    box.getChildren().add(phone);
+                }
+                setGraphic(box);
+            }
+        });
+        return c;
     }
 
     private TableColumn<Bill, String> text(String title, Function<Bill, String> value) {
@@ -460,8 +496,15 @@ public final class BillsPane extends BorderPane {
                 dayEndGrid.add(money(s.cgst().plus(s.sgst())), 2, row++);
             }
         }
-        row = heading(row, "Discount given", "", "");
-        dayEndGrid.add(money(day.discount()), 2, row - 1);
+        Label discountLabel = new Label("Discount given");
+        discountLabel.getStyleClass().addAll("semibold", "day-end-heading");
+        discountLabel.setMinWidth(Region.USE_PREF_SIZE);
+        MoneyLabel discount = money(day.discount());
+        discount.setId("dayEndDiscount");
+        GridPane.setValignment(discountLabel, VPos.BASELINE);
+        GridPane.setValignment(discount, VPos.BASELINE);
+        dayEndGrid.add(discountLabel, 0, row);
+        dayEndGrid.add(discount, 2, row++);
         if (!day.cancelled().isEmpty()) {
             row = section(row, "Cancelled, not in the totals", "", day.cancelled());
         }

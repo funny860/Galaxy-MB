@@ -260,7 +260,19 @@ public final class StockInPane extends BorderPane {
         TableColumn<PreviewLine, Schedule> schedule = new TableColumn<>("Schedule");
         schedule.setCellValueFactory(c -> new ReadOnlyObjectWrapper<>(
                 c.getValue().product().schedule()));
-        schedule.setCellFactory(col -> new ComboBoxTableCell<>(FXCollections.observableArrayList(Schedule.values())) {
+        StringConverter<Schedule> scheduleText = new StringConverter<>() {
+            @Override
+            public String toString(Schedule s) {
+                return StockText.schedule(s);
+            }
+
+            @Override
+            public Schedule fromString(String text) {
+                return null;
+            }
+        };
+        schedule.setCellFactory(col -> new ComboBoxTableCell<>(scheduleText,
+                FXCollections.observableArrayList(Schedule.values())) {
             @Override
             public void startEdit() {
                 if (getTableRow() != null && getTableRow().getItem() != null && getTableRow().getItem().newProduct()) {

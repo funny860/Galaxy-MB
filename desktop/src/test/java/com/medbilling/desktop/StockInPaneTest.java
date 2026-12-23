@@ -135,6 +135,15 @@ class StockInPaneTest extends ApplicationTest {
     }
 
     @Test
+    void scheduleReadsNoneLikeItemsDoes() throws Exception {
+        Path file = Files.writeString(dir.resolve("s.csv"), CSV);
+        interact(() -> pane.loadFile(file));
+        assertThat(lookup("#previewTable .table-cell").queryAllAs(javafx.scene.control.Labeled.class))
+                .extracting(javafx.scene.control.Labeled::getText)
+                .contains("None").doesNotContain("NONE");
+    }
+
+    @Test
     void newItemDetailsCanBeSetBeforeImport() throws Exception {
         clickOn("#distributorField").write("ABC Pharma");
         clickOn("#invoiceNoField").write("INV-7");
