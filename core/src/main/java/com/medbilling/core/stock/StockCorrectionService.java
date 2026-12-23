@@ -2,6 +2,7 @@ package com.medbilling.core.stock;
 
 import com.medbilling.core.db.Database;
 import com.medbilling.core.db.Timestamps;
+import com.medbilling.core.staff.Session;
 import com.medbilling.core.sync.ChangeLog;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -19,14 +20,22 @@ import java.util.UUID;
  * at once both count.
  */
 public final class StockCorrectionService {
-    private static final String COLUMNS = "id, batch_id, units_before, delta, reason, note, created_at";
+    private static final String COLUMNS = "id, batch_id, units_before, delta, reason, note, created_at, made_by";
 
     private final Database db;
     private final Clock clock;
+    private final Session session;
 
+    /** Corrections made here record nobody; for reading history, or a counter without logins. */
     public StockCorrectionService(Database db, Clock clock) {
+        this(db, clock, null);
+    }
+
+    /** Corrections made here record who is signed in on the session ("" for nobody), as bills do. */
+    public StockCorrectionService(Database db, Clock clock, Session session) {
         this.db = db;
         this.clock = clock;
+        this.session = session;
     }
 
     /** Sets the batch's stock to what was counted, in units. */
@@ -77,7 +86,7 @@ public final class StockCorrectionService {
     /** Stores a correction in the batch's history, once; the stock itself is moved by the caller. */
     public static void insert(Connection c, StockCorrection sc) throws SQLException {
         try (PreparedStatement s = c.prepareStatement("INSERT OR IGNORE INTO stock_corrections (" + COLUMNS
-                + ") VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
             s.setString(1, sc.id().toString());
             s.setString(2, sc.batchId().toString());
             s.setInt(3, sc.unitsBefore());
@@ -85,6 +94,7 @@ public final class StockCorrectionService {
             s.setString(5, sc.reason().name());
             s.setString(6, sc.note());
             s.setString(7, Timestamps.format(sc.createdAt()));
+            s.setString(8, sc.madeBy() == null ? "" : sc.madeBy());
             s.executeUpdate();
         }
     }
@@ -105,7 +115,7 @@ public final class StockCorrectionService {
             int before = unitsOf(c, batchId);
             LocalDateTime now = Timestamps.now(clock);
             StockCorrection sc = new StockCorrection(UUID.randomUUID(), batchId, before, delta.from(before), reason,
-                    text, now);
+                    text, now, session == null ? "" : session.currentName());
             try (PreparedStatement s = c.prepareStatement(
                     "UPDATE batches SET units_in_stock = units_in_stock + ?, updated_at = ? WHERE id = ?")) {
                 s.setInt(1, sc.delta());
@@ -134,6 +144,6 @@ public final class StockCorrectionService {
     private static StockCorrection read(ResultSet rs) throws SQLException {
         return new StockCorrection(UUID.fromString(rs.getString("id")), UUID.fromString(rs.getString("batch_id")),
                 rs.getInt("units_before"), rs.getInt("delta"), CorrectionReason.valueOf(rs.getString("reason")),
-                rs.getString("note"), Timestamps.parse(rs.getString("created_at")));
+                rs.getString("note"), Timestamps.parse(rs.getString("created_at")), rs.getString("made_by"));
     }
 }

@@ -103,6 +103,34 @@ class LockScreenTest extends ApplicationTest {
     }
 
     @Test
+    void aFocusedNameDoesNotLookPicked() {             // focus is for the keyboard; only a tap picks a name
+        services.session().add("Asha", "2580", StaffRole.OWNER);
+        services.session().add("Ravi", "1357", StaffRole.STAFF);
+        services.session().lock();
+        open();
+        WaitForAsyncUtils.waitForFxEvents();
+        ToggleButton asha = lookup(".lock-person").match((Labeled l) -> "Asha".equals(l.getText())).query();
+        interact(asha::requestFocus);
+        WaitForAsyncUtils.waitForFxEvents();
+        assertThat(asha.isFocused()).isTrue();
+        assertThat(asha.isSelected()).isFalse();
+        assertThat(fills(asha)).as("focused only: no green fill").doesNotContain(GREEN_TINT);
+        assertThat(fills(asha).get(0)).as("focused only: not the green edge of a picked name").isNotEqualTo(GREEN);
+        clickOn("Asha");
+        WaitForAsyncUtils.waitForFxEvents();
+        assertThat(asha.isSelected()).isTrue();
+        assertThat(fills(asha)).as("picked: like Cash/UPI/Card").contains(GREEN_TINT);
+        assertThat(fills(asha).get(0)).isEqualTo(GREEN);
+    }
+
+    private static final javafx.scene.paint.Color GREEN = javafx.scene.paint.Color.web("#0B7A4B");
+    private static final javafx.scene.paint.Color GREEN_TINT = javafx.scene.paint.Color.web("#E3F2EA");
+
+    private static List<javafx.scene.paint.Paint> fills(ToggleButton b) {
+        return b.getBackground().getFills().stream().map(javafx.scene.layout.BackgroundFill::getFill).toList();
+    }
+
+    @Test
     void signingInTakesTheRightPinFromTheKeypad() {
         Staff asha = services.session().add("Asha", "2580", StaffRole.OWNER);
         services.session().lock();

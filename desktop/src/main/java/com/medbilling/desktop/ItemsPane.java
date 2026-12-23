@@ -90,7 +90,7 @@ public final class ItemsPane extends BorderPane {
 
     public ItemsPane(Services services) {
         this.services = services;
-        this.corrections = new StockCorrectionService(services.db(), services.clock());
+        this.corrections = new StockCorrectionService(services.db(), services.clock(), services.session());
         getStyleClass().add("items-pane");
 
         Label title = new Label("Items");
@@ -227,7 +227,7 @@ public final class ItemsPane extends BorderPane {
         placeholder.getStyleClass().add("muted");
         placeholder.setWrapText(true);
         itemsTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_ALL_COLUMNS);
-        TableColumn<ItemListing, String> status = new TableColumn<>("Check");
+        TableColumn<ItemListing, String> status = new TableColumn<>("Needs attention");
         status.getStyleClass().add("status-column");
         status.setCellValueFactory(c -> new ReadOnlyStringWrapper(c.getValue().belowZero() ? "Below zero"
                 : c.getValue().expiredWithStock() ? "Expired stock" : ""));
@@ -249,7 +249,7 @@ public final class ItemsPane extends BorderPane {
         itemsTable.getColumns().setAll(List.of(
                 column("Item", l -> l.product().name(), "item-column"),
                 column("Pack", l -> l.product().packSize() + " " + l.product().unit(), "pack-column"),
-                column("Stock", l -> Quantity.display(l.unitsInStock(), l.product().packSize(), l.product().unit()),
+                column("Stock", l -> StockText.packs(l.unitsInStock(), l.product().packSize(), l.product().unit()),
                         "stock-column"),
                 status));
         for (TableColumn<ItemListing, ?> c : itemsTable.getColumns()) {
@@ -284,7 +284,7 @@ public final class ItemsPane extends BorderPane {
         scheduleBox.setConverter(new StringConverter<>() {
             @Override
             public String toString(Schedule s) {
-                return s == null ? "" : s == Schedule.NONE ? "None" : s.name();
+                return StockText.schedule(s);
             }
 
             @Override

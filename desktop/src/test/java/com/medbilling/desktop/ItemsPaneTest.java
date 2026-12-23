@@ -8,6 +8,7 @@ import com.medbilling.core.TestData;
 import com.medbilling.core.catalog.ItemListing;
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.catalog.Schedule;
+import com.medbilling.core.staff.StaffRole;
 import com.medbilling.core.stock.CorrectionReason;
 import com.medbilling.core.stock.StockCorrection;
 import com.medbilling.core.stock.StockCorrectionService;
@@ -169,6 +170,34 @@ class ItemsPaneTest extends ApplicationTest {
     }
 
     @Test
+    void theHistorySaysWhoMadeEachCorrectionAndLargeTextCutsNothing() {
+        new StockCorrectionService(services.db(), services.clock()).takeOff(       // made before logins were on
+                services.batches().findByShortCode("MB0000001").orElseThrow().id(), 10, CorrectionReason.EXPIRED, "");
+        interact(() -> services.session().add("Ravi", "1111", StaffRole.OWNER));  // the first owner is signed in
+        choose(DOLO);
+        clickOn(row("#batchesTable", 1));
+        clickOn("#correctStockButton");
+        clickOn("#takeOffMode");
+        clickOn("#correctionQty").write("2");
+        clickOn("#reasonDAMAGED");
+        clickOn("#correctionNote").write("Wet in the rain");
+        clickOn("#applyCorrectionButton");
+
+        interact(() -> {
+            Theme.apply(stage.getScene(), true);
+            stage.setWidth(1226);   // beside the wider Large text rail on a 1366 x 768 screen
+        });
+        interact(() -> lookup(".items-detail-scroll").<ScrollPane>query().setVvalue(1));   // scrolled down
+        clickOn("#correctStockButton");
+        assertThat(lookup("#correctionHistory .label").queryAllAs(Labeled.class)).extracting(Labeled::getText)
+                .satisfiesExactly(
+                        t -> assertThat(t).contains("Damaged").contains("by Ravi").contains("Wet in the rain"),
+                        t -> assertThat(t).contains("Expired").contains("Not signed in"));
+        assertThat(cutIn("#correctionHistory")).isEmpty();
+        clickOn("#cancelCorrectionButton");
+    }
+
+    @Test
     void aCorrectionMistakeKeepsTheWindowOpenAndSaysWhy() {
         choose(DOLO);
         clickOn(row("#batchesTable", 1));
@@ -228,5 +257,18 @@ class ItemsPaneTest extends ApplicationTest {
 
     private List<String> cutIn(String selector) {
         return ScreenChecks.cutIn(new ArrayList<>(lookup(selector).queryAll()));
+    }
+
+    @Test
+    void listSaysWhatNeedsAttentionAndStockInPacks() {
+        TableView<ItemListing> table = lookup("#itemsTable").queryTableView();
+        assertThat(table.getColumns().get(3).getText()).isEqualTo("Needs attention");
+        List<String> stock = new ArrayList<>();
+        for (int i = 0; i < table.getItems().size(); i++) {
+            stock.add((String) table.getColumns().get(2).getCellData(i));
+        }
+        assertThat(stock).noneMatch(t -> t.matches(".*\\dx\\d.*"))
+                .anyMatch(t -> t.matches("\\d+ packs?( \\d+ \\w+)?"));
+        assertThat(cutIn("#itemsTable .column-header")).isEmpty();
     }
 }

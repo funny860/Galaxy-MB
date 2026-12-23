@@ -20,6 +20,7 @@ import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.geometry.Bounds;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonBar;
 import javafx.scene.control.ButtonType;
@@ -366,14 +367,14 @@ final class CameraPanel extends HBox {
             return;
         }
         say(READY, null);
-        pickSuggestion(found).ifPresent(onPick);
+        pickSuggestion(services, this, found).ifPresent(onPick);
     }
 
     /** Shows up to three items with how well each matched; empty unless the pharmacist taps one. */
-    private Optional<Product> pickSuggestion(List<PackSuggestion> found) {
+    static Optional<Product> pickSuggestion(Services services, Node owner, List<PackSuggestion> found) {
         Dialog<Product> dialog = new Dialog<>();
-        if (getScene() != null) {
-            dialog.initOwner(getScene().getWindow());
+        if (owner.getScene() != null) {
+            dialog.initOwner(owner.getScene().getWindow());
         }
         dialog.setTitle("What is this?");
         dialog.setHeaderText(null);
@@ -415,7 +416,7 @@ final class CameraPanel extends HBox {
         dialog.getDialogPane().getButtonTypes().add(none);
         dialog.getDialogPane().setContent(choices);
         dialog.setResultConverter(button -> null);
-        Theme.styleLike(dialog.getDialogPane(), this);
+        Theme.styleLike(dialog.getDialogPane(), owner);
         dialog.getDialogPane().getStyleClass().add("pack-suggestions");
         return dialog.showAndWait();
     }

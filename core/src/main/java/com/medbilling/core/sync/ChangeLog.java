@@ -96,6 +96,22 @@ public final class ChangeLog {
         return new Page(List.copyOf(read.subList(0, n)), n < read.size());
     }
 
+    /** How many changes of the kind, made by counters numbered below {@code belowCounter}, are logged after seq. */
+    public int count(long afterSeq, String kind, int belowCounter) {
+        return db.query(c -> {
+            try (PreparedStatement s = c.prepareStatement(
+                    "SELECT COUNT(*) FROM changes WHERE seq > ? AND kind = ? AND counter < ?")) {
+                s.setLong(1, afterSeq);
+                s.setString(2, kind);
+                s.setInt(3, belowCounter);
+                try (ResultSet rs = s.executeQuery()) {
+                    rs.next();
+                    return rs.getInt(1);
+                }
+            }
+        });
+    }
+
     /** The newest change's seq, or 0 when nothing is logged. */
     public long lastSeq() {
         return db.query(c -> {

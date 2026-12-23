@@ -127,18 +127,21 @@ public final class SettingsPane extends BorderPane {
         columns.add(others, 1, 0);
         GridPane.setValignment(left, VPos.TOP);
         GridPane.setValignment(others, VPos.TOP);
-        VBox page = new VBox(16, title("Settings"), columns);
+        VBox page = new VBox(16, columns);
         page.getStyleClass().add("settings-page");
         page.setMaxWidth(1180);
         ScrollPane scroll = new ScrollPane(page);
         scroll.setFitToWidth(true);
         scroll.getStyleClass().add("settings-scroll");
-        setCenter(scroll);
+        VBox.setVgrow(scroll, Priority.ALWAYS);
 
         HBox bottom = new HBox(12, saveSettingsButton, settingsMessage);
         bottom.setAlignment(Pos.CENTER_LEFT);
         bottom.getStyleClass().add("settings-bottom");
-        setBottom(bottom);
+
+        VBox sheet = new VBox(12, title("Settings"), scroll, bottom);  // as Stock in: title, then the work, then Save
+        sheet.getStyleClass().add("sheet");
+        setCenter(sheet);
 
         load();
     }

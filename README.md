@@ -13,18 +13,22 @@ What it does:
   in Settings. Schedule H1 and X medicines ask for the prescription details the register needs. Choose Cash, UPI
   or Card before saving; the receipt says how it was paid.
 - **Camera.** A webcam reads barcodes and QR codes like a scanner, each pack once while it is in view. It can
-  also suggest which medicine a pack is from photos the shop has taught it, for packs whose code won't read.
+  also suggest which medicine a pack is from photos the shop has taught it, for packs whose code won't read. A
+  phone on the shop's Wi-Fi can be the camera too, with nothing to install on it.
 - **Receipts and stickers.** Prints to a thermal receipt printer (32 or 48 characters wide). Packs that have no
   usable barcode can get a printed sticker at stock-in, if the shop prints stickers.
 - **Stock in.** Load the distributor's invoice file (CSV or Excel), or type a paper bill in, check the rows, and
   import. Stock, batches, expiry dates and MRP are updated in one step.
 - **Items.** Correct an item's details, see its batches and barcodes, and correct a batch's stock after a count
-  or a breakage, with the reason kept.
+  or a breakage, with the reason and who made it kept.
 - **Bills.** Look up any day's bills, reprint or cancel one, and export the Schedule H1 and X register. Day end
   totals the day by payment, counter, staff and GST slab, to print or save as a spreadsheet file.
 - **Logins.** Optional: once the shop adds an owner, everyone signs in with a 4-digit PIN, and each bill records
   who made it.
 - **More than one counter.** Other PCs in the shop can join the main counter and bill from the same stock.
+- **Sync from anywhere (first version).** A shop hub on a server keeps a copy of the shop, and a laptop away from
+  the shop can join it and see and change bills, items, customers and staff.
+- **Windows and Mac.** An installer for Windows, and an app for Apple Silicon Macs.
 - **Backups.** A copy of the data is made when the app starts and when it closes, one file per day. The last
   30 days are kept.
 
@@ -41,6 +45,20 @@ two downloads. Java comes inside both, so nothing else needs installing.
 
 Windows may say "Windows protected your PC" the first time, because the app is not signed yet: choose
 **More info**, then **Run anyway**.
+
+**On a Mac** (Apple Silicon Macs only: M1 or newer): download `MedBilling-mac` from the same place. Java comes
+inside it too.
+
+1. Unzip it and open the `.dmg`.
+2. Drag MedBilling into Applications.
+3. The app is not signed yet, so the first time, Control-click MedBilling in Applications and choose **Open**,
+   then **Open** again. If the Mac still won't open it, open **System Settings**, then **Privacy & Security**,
+   and choose **Open Anyway** next to MedBilling.
+4. The first time you tap the camera button, the Mac asks to let MedBilling use the camera: choose **Allow**.
+   If the camera doesn't start then, tap the camera button again.
+
+Installing a newer build: drag it into Applications again and choose **Replace**. The shop's data in
+`~/Library/Application Support/MedBilling` is kept.
 
 The app opens once per PC. Opening it again says "MedBilling is already open on this PC.", because two copies
 would hand out the same bill numbers.
@@ -77,6 +95,7 @@ xvfb-run -a -s "-screen 0 1600x1200x24" mvn -pl desktop -am verify -Dtest=Screen
 ## Where the data lives
 
 - On Windows: `%APPDATA%\MedBilling`
+- On a Mac: `~/Library/Application Support/MedBilling` (in Finder: **Go**, then **Go to Folder**, and type it)
 - Elsewhere: `~/.medbilling`
 - Anywhere you choose: start Java with `-Dmedbilling.home=<folder>`
 
@@ -137,6 +156,59 @@ Each counter keeps billing when the network is down, and catches up when it is b
 counter, like `26-27/C2-000001`, so they never clash. Stock in, the shop's details and the open-bill time are set
 on the main counter.
 
+## Shop hub (sync from anywhere)
+
+The shop hub is a copy of the shop on a server on the internet, like a counter that never sells. The main counter
+keeps it up to date with every counter's changes, and a laptop away from the shop joins the hub the way a counter
+joins the main counter. On the laptop, bills, day end, items, stock corrections, customers and staff then work as on
+any other counter, and changes travel both ways through the hub.
+
+**Run the hub on a server.** Any rented Linux server with Java 21 will do. Open TCP port 47800 to the internet in the
+server's firewall. Start the hub with the shop key shown on the main counter, under **Settings**, **Counters**:
+
+```bash
+MEDBILLING_SHOP_KEY=ABCD-EFGH-JKLM-NPQR java -jar medbilling.jar --hub --port 47800 --data /var/lib/medbilling
+```
+
+Or with Docker, from this folder:
+
+```bash
+docker build -t medbilling-hub .
+docker run -d --name medbilling-hub --restart unless-stopped -p 47800:47800 -v medbilling-hub:/var/lib/medbilling -e MEDBILLING_SHOP_KEY=ABCD-EFGH-JKLM-NPQR medbilling-hub
+```
+
+The hub keeps the key in its data folder, so it is needed again only when the main counter makes a new one. The hub
+keeps a copy of its data each day in its `backups` folder, for 30 days.
+
+**Connect the main counter.** On the main counter, open **Settings**. Under **Counters**, with **Let other counters
+join** ticked, type the hub's address (for example `hub.example.com`; add `:port` if it isn't 47800) and tick **Sync
+with the shop hub**. The first time, the main counter sends the hub a copy of the shop. From then on it swaps changes
+with the hub every few seconds, and says there whether it is in sync. Billing never waits for the hub: when the
+internet is down, changes wait on the main counter and go when it is back.
+
+**Join from a laptop.** Install MedBilling on the laptop, open **Settings**, choose **Join a main counter**, type the
+hub's address and the shop key, name the laptop and choose **Join**. Laptops get counter numbers from 10 up, so their
+bills are numbered like `26-27/C10-000001`.
+
+**Keep it safe.** The shop key is the only secret. Everything the counters, the hub and laptops send each other is
+sealed with it, and anything sealed with another key is refused. The hub holds the key and a full copy of the shop's
+data on its disk, as a counter does, so whoever controls the server can read the shop's data: rent it from someone you
+trust and keep its logins to yourself. If the key gets out, choose **Change key** on the main counter, start the hub
+again with the new key, and type it on each counter and laptop.
+
+Not done yet:
+
+- Stock in and the shop's details are still set on the main counter only, as on any joined counter.
+- The main counter lists only the counters in the shop, not the laptops that joined through the hub.
+- A laptop whose hub is out of reach says "Main counter not reachable".
+- If the hub loses its data, the main counter fills it again by itself, but each laptop must join again from a fresh
+  install, and changes it had not sent are lost.
+- A counter that joined the main counter can't move to the hub; to use it away from the shop, join the hub from a
+  fresh install.
+- A shop whose data is over 512 MB, or takes more than 20 minutes to upload, can't fill a hub yet. The server needs
+  about three times the size of the shop's data in memory while it is filled.
+- The hub has been tried on one machine only, not yet on a real server on the internet.
+
 ## Camera
 
 Plug in a webcam and tap the camera button at the left end of the scan box in Billing. Hold one pack at a time
@@ -152,6 +224,15 @@ every counter. Suggestions get better with a few photos of each pack, taken the 
 
 The camera can't tell loose tablets apart.
 
+### Using a phone
+
+A phone on the shop Wi-Fi can be the camera, with nothing to install. In Billing, tap the phone button beside the
+scan box, then scan the code shown with the phone's camera and open the page. Tap **Take a photo of the pack**:
+each photo adds one pack, and the phone shows what was added. If no code is read, the counter shows what the pack
+looks like and adds nothing until you tap one. Tap **Stop using the phone** when done; the address then stops
+working, and a new one is made next time. Each counter can have its own phone. The first time, Windows may ask
+whether to allow MedBilling on the network: choose **Allow** for private networks.
+
 ## Items and stock corrections
 
 **Items** (F7) lists every medicine, or only those whose stock has gone below zero, or expired batches still in
@@ -162,7 +243,7 @@ linked to the wrong medicine.
 To correct a batch's stock, choose the batch, then **Correct stock**. Type either the count found on the shelf
 (**New count**) or how many to remove (**Take off**), in packs or loose units as in billing (`2` or `15t`), and
 choose a reason. Each correction is kept under **History of this batch**, and reaches every
-counter.
+counter. Each line there says who made the correction, or **Not signed in** if nobody was signed in then.
 
 ## Typing a paper bill in
 

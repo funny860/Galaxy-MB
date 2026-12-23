@@ -17,6 +17,8 @@
     <!-- OpenCV natives the jar leaves out: a profile below picks the other operating systems' folders. -->
     <opencv.natives.skip1>nu/pattern/opencv/none/**</opencv.natives.skip1>
     <opencv.natives.skip2>nu/pattern/opencv/none/**</opencv.natives.skip2>
+    <!-- ARM natives are left out, except on an Apple Silicon Mac, whose profile swaps this for the Intel Mac ones. -->
+    <opencv.natives.skip3>nu/pattern/opencv/*/ARMv8/**</opencv.natives.skip3>
   </properties>
 
   <dependencies>
@@ -110,14 +112,15 @@
                   </excludes>
                 </filter>
                 <filter>
-                  <!-- Only the 64-bit Intel/AMD natives for the OS being built on: 32-bit and ARM ones never. -->
+                  <!-- Only the 64-bit natives for the OS and chip being built on: Intel/AMD, or ARM on an Apple
+                       Silicon Mac. 32-bit and other ARM ones never. -->
                   <artifact>org.openpnp:opencv</artifact>
                   <excludes>
                     <exclude>nu/pattern/opencv/*/x86_32/**</exclude>
                     <exclude>nu/pattern/opencv/*/ARMv7/**</exclude>
-                    <exclude>nu/pattern/opencv/*/ARMv8/**</exclude>
                     <exclude>${opencv.natives.skip1}</exclude>
                     <exclude>${opencv.natives.skip2}</exclude>
+                    <exclude>${opencv.natives.skip3}</exclude>
                   </excludes>
                 </filter>
               </filters>
@@ -142,10 +145,27 @@
       </properties>
     </profile>
     <profile>
-      <id>opencv-mac</id>
+      <!-- An Apple Silicon Mac: the Mac ARM natives, not the Intel Mac ones. -->
+      <id>opencv-mac-arm</id>
       <activation>
         <os>
           <family>mac</family>
+          <arch>aarch64</arch>
+        </os>
+      </activation>
+      <properties>
+        <opencv.natives.skip1>nu/pattern/opencv/linux/**</opencv.natives.skip1>
+        <opencv.natives.skip2>nu/pattern/opencv/windows/**</opencv.natives.skip2>
+        <opencv.natives.skip3>nu/pattern/opencv/osx/x86_64/**</opencv.natives.skip3>
+      </properties>
+    </profile>
+    <profile>
+      <!-- An Intel Mac: the Mac Intel natives. -->
+      <id>opencv-mac-intel</id>
+      <activation>
+        <os>
+          <family>mac</family>
+          <arch>x86_64</arch>
         </os>
       </activation>
       <properties>

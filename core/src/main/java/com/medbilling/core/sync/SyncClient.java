@@ -58,7 +58,7 @@ public final class SyncClient {
     }
 
     /** The main counter could not be reached at all (as opposed to refusing). */
-    private static final class NotReachable extends Exception {
+    static final class NotReachable extends Exception {
     }
 
     /**
@@ -101,7 +101,8 @@ public final class SyncClient {
 
     /**
      * Turns the main counter's copy, in its file, into this counter: no open bills, none of the main's printer,
-     * display, counter, sync or camera settings, and this counter's number, role, main address, key and log position.
+     * display, counter, sync, camera or shop hub settings, and this counter's number, role, main address, key and log
+     * position.
      */
     static void prepareCopy(Path file, Clock clock, int number, String mainAddress, String keyText) {
         try (Database copy = Database.open(file)) {
@@ -114,7 +115,8 @@ public final class SyncClient {
                     s.executeUpdate();
                 }
                 try (PreparedStatement s = c.prepareStatement("DELETE FROM settings WHERE key LIKE 'printer.%' "
-                        + "OR key LIKE 'ui.%' OR key LIKE 'counter.%' OR key LIKE 'sync.%' OR key LIKE 'camera.%'")) {
+                        + "OR key LIKE 'ui.%' OR key LIKE 'counter.%' OR key LIKE 'sync.%' OR key LIKE 'camera.%' "
+                        + "OR key LIKE 'hub.%'")) {
                     s.executeUpdate();
                 }
                 settings.setCounter(number, CounterRole.JOINED);
@@ -150,6 +152,11 @@ public final class SyncClient {
                         return status;
                     } catch (NotReachable | WrongKeyException another) {
                         // not this shop's main counter
+                    } catch (SyncException another) {
+                        if (!SyncServer.NOT_JOINED.equals(another.getMessage())) {
+                            throw another;
+                        }
+                        // this shop's main counter, but this counter joined through the shop hub
                     }
                 }
                 return down(NOT_REACHABLE);
@@ -213,9 +220,14 @@ public final class SyncClient {
 
     private static byte[] post(HttpClient http, String address, String path, SecretKey key, String purpose,
             JsonObject body, Duration timeout) throws NotReachable {
+        return post(http, address, path, key, purpose, body.toString().getBytes(UTF_8), timeout);
+    }
+
+    /** Seals and sends the bytes, and opens the reply; a refusal comes back as a {@link SyncException}. */
+    static byte[] post(HttpClient http, String address, String path, SecretKey key, String purpose, byte[] plain,
+            Duration timeout) throws NotReachable {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://" + address + path)).timeout(timeout)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(
-                        Sealed.seal(key, purpose, body.toString().getBytes(UTF_8))))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(Sealed.seal(key, purpose, plain)))
                 .build();
         HttpResponse<byte[]> response;
         try {
@@ -236,7 +248,7 @@ public final class SyncClient {
         throw new SyncException(text.isBlank() ? "The main counter answered " + response.statusCode() : text);
     }
 
-    private static JsonObject json(byte[] bytes) {
+    static JsonObject json(byte[] bytes) {
         return JsonParser.parseString(new String(bytes, UTF_8)).getAsJsonObject();
     }
 
@@ -255,7 +267,7 @@ public final class SyncClient {
         });
     }
 
-    private static HttpClient newHttp() {
+    static HttpClient newHttp() {
         return HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).proxy(HttpClient.Builder.NO_PROXY).build();
     }
 }

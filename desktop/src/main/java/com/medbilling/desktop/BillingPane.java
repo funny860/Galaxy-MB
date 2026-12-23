@@ -16,6 +16,7 @@ import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.Expiry;
 import com.medbilling.core.stock.Quantity;
 import com.medbilling.core.vision.CameraSetting;
+import com.medbilling.core.vision.PhoneCameraServer;
 import com.medbilling.core.vision.CodeDebounce;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -28,6 +29,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.IntFunction;
+import java.util.function.Supplier;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -69,7 +71,6 @@ public final class BillingPane extends BorderPane implements LineActions {
     private static final DateTimeFormatter STARTED = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     private static final DateTimeFormatter CHIP_DAY = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
     private static final String EMPTY_HINT = "Scan a pack, or type a medicine name above";
-    private static final String NEXT_HINT = "Scan the next pack, or type its name above";
 
     private final Services services;
     private BillDraft draft;
@@ -104,6 +105,10 @@ public final class BillingPane extends BorderPane implements LineActions {
     private final Button saveButton = keyedButton("Save and print", Feather.PRINTER, "F10");
     private final Button saveNoPrintButton = new Button("Save without printing");
     private final Button cameraButton = iconButton(Feather.CAMERA, "Camera");
+    private final Button phoneButton = iconButton(Feather.SMARTPHONE, "Use a phone");
+    private PhonePanel phonePanel;
+    private int phonePort = PhoneCameraServer.PORT;
+    private Supplier<List<String>> phoneHosts = PhoneCameraServer::lanAddresses;
     private IntFunction<CameraSource> cameras = OpenCvCamera::new;
     private CameraPanel cameraPanel;
     /** A pack from the camera is being added, perhaps with a question open about its code. */
@@ -240,7 +245,8 @@ public final class BillingPane extends BorderPane implements LineActions {
             }
         });
 
-        HBox bar = new HBox(8, scanBox, qtyMinus, qtyField, qtyPlus, addButton);
+        setUpPhoneButton();
+        HBox bar = new HBox(8, scanBox, phoneButton, qtyMinus, qtyField, qtyPlus, addButton);
         bar.getStyleClass().add("scan-bar");
         bar.setAlignment(Pos.CENTER_LEFT);
         return bar;
@@ -993,7 +999,8 @@ public final class BillingPane extends BorderPane implements LineActions {
         gstTotal.setAmount(gst);
         roundOff.setAmount(t.roundOff());
         totalLabel.setAmount(t.payable());
-        emptyHint.setText(current.isEmpty() ? EMPTY_HINT : NEXT_HINT);
+        emptyHint.setVisible(current.isEmpty());   // once there are lines, they and the scan box say it
+        emptyHint.setManaged(current.isEmpty());
         discountAllButton.setDisable(current.isEmpty());
         prescriptionPanel.showFor(draft);
         refreshHeader();
@@ -1159,8 +1166,13 @@ public final class BillingPane extends BorderPane implements LineActions {
             if (alsoInView != null) {
                 String added = productOf(usedResult).flatMap(services.products()::findById).map(Product::name)
                         .orElse("one pack");
-                cameraPanel.note("Two medicines were in view, so only " + added + " was added. Take both away, "
-                        + "then show " + alsoInView + " on its own.", "error");
+                String twoInView = "Two medicines were in view, so only " + added + " was added. Take both away, "
+                        + "then show " + alsoInView + " on its own.";
+                if (cameraPanel != null && cameraPanel.getParent() != null) {
+                    cameraPanel.note(twoInView, "error");
+                } else {
+                    error(twoInView);
+                }
             }
         } catch (RuntimeException e) {
             error(e.getMessage());
@@ -1173,6 +1185,73 @@ public final class BillingPane extends BorderPane implements LineActions {
             case ScanResult.ProductHit hit -> Optional.of(hit.productId());
             case ScanResult.Unknown unknown -> Optional.empty();
         };
+    }
+
+    // ---------------------------------------------------------------- phone as camera
+
+    /** The port and the counter's network addresses for the phone's page; tests use any free port. */
+    void setPhoneNetwork(int port, Supplier<List<String>> hosts) {
+        this.phonePort = port;
+        this.phoneHosts = hosts;
+    }
+
+    private void setUpPhoneButton() {
+        phoneButton.setId("phoneButton");
+        phoneButton.setTooltip(new Tooltip("Use a phone as the camera"));
+        phoneButton.setOnAction(e -> togglePhone());
+        sceneProperty().addListener((obs, old, scene) -> {
+            if (scene == null) {
+                stopPhone();                    // leaving Billing stops the phone's page
+            }
+        });
+    }
+
+    private void togglePhone() {
+        if (phonePanel != null && phonePanel.getParent() != null) {
+            stopPhone();
+            return;
+        }
+        if (phonePanel == null) {
+            phonePanel = new PhonePanel(services, this::scanFromPhone, this::addSuggested, this::stopPhone);
+        }
+        VBox left = (VBox) scanBar.getParent();
+        left.getChildren().add(left.getChildren().indexOf(scanBar) + 1, phonePanel);
+        phoneButton.getStyleClass().add("camera-on");
+        phonePanel.start(phonePort, phoneHosts);
+        scanField.requestFocus();
+    }
+
+    /** Stops the phone's page and forgets its address; safe to call when it is not running. */
+    void stopPhone() {
+        if (phonePanel == null) {
+            return;
+        }
+        phonePanel.stop();
+        if (phonePanel.getParent() != null) {
+            ((VBox) phonePanel.getParent()).getChildren().remove(phonePanel);
+        }
+        phoneButton.getStyleClass().remove("camera-on");
+    }
+
+    /** One photo from the phone is one pack, billed like a webcam read; says on the phone what happened. */
+    private String scanFromPhone(List<String> codes) {
+        java.util.Map<String, Integer> before = unitsByItem();
+        scanFromCamera(codes);
+        java.util.Map<String, Integer> after = unitsByItem();
+        for (var e : after.entrySet()) {
+            if (e.getValue() > before.getOrDefault(e.getKey(), 0)) {
+                return "Added " + e.getKey();
+            }
+        }
+        return "Nothing added. See the counter.";
+    }
+
+    private java.util.Map<String, Integer> unitsByItem() {
+        java.util.Map<String, Integer> units = new java.util.LinkedHashMap<>();
+        for (BillLine line : draft.lines()) {
+            units.merge(line.productName(), line.units(), Integer::sum);
+        }
+        return units;
     }
 
     /** A pack the pharmacist picked from the camera's suggestions: one pack, earliest expiry first. */
@@ -1282,7 +1361,7 @@ public final class BillingPane extends BorderPane implements LineActions {
                 stock = new Label("Out of stock");
                 stock.getStyleClass().add("rx-tag");
             } else if (units % p.packSize() == 0) {
-                stock = new Label(units / p.packSize() + (units == p.packSize() ? " pack" : " packs") + " in stock");
+                stock = new Label(StockText.packs(units, p.packSize(), p.unit()) + " in stock");
                 stock.getStyleClass().add("muted");
             } else {
                 stock = new Label(units + " " + p.unit() + " in stock");
