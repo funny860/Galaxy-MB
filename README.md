@@ -22,9 +22,20 @@ What it does:
 
 ## Run it
 
-**On Windows:** each build on GitHub makes a `MedBilling-windows` file (under the repository's Actions tab,
-open the latest run). Unzip it anywhere and run `MedBilling\MedBilling.exe`. Java comes inside the folder, so
-nothing else needs installing.
+**On Windows:** each build on GitHub (the repository's Actions tab, then the latest run, then Artifacts) makes
+two downloads. Java comes inside both, so nothing else needs installing.
+
+- `MedBilling-windows-installer`: unzip it and run the `.msi`. It adds MedBilling to the Start menu and the
+  desktop, and to Windows' list of installed apps for removing it. Installing a newer build replaces the old
+  one; the shop's data in `%APPDATA%\MedBilling` is kept.
+- `MedBilling-windows`: the same app as a folder, for trying it without installing. Unzip it anywhere and run
+  `MedBilling\MedBilling.exe`.
+
+Windows may say "Windows protected your PC" the first time, because the app is not signed yet: choose
+**More info**, then **Run anyway**.
+
+The app opens once per PC. Opening it again says "MedBilling is already open on this PC.", because two copies
+would hand out the same bill numbers.
 
 **From the source** (Java 21 and Maven 3.9 or newer):
 
@@ -109,6 +120,10 @@ is imported until every row reads.
    the counter a name, and choose **Join**.
 3. When Windows asks whether to allow MedBilling on the network, allow it on **Private networks**. The counters
    talk over TCP port 47800, and find each other over UDP port 47801.
+
+Every counter must run the same version of MedBilling. A counter on another version is refused with
+"Counter software versions differ. Update every counter to the same MedBilling version." Update the main
+counter and the others together.
 
 Each counter keeps billing when the network is down, and catches up when it is back. Bill numbers carry the
 counter, like `26-27/C2-000001`, so they never clash. Stock in, the shop's details and the open-bill time are set
