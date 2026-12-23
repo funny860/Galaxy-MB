@@ -241,6 +241,10 @@ class BillsPaneTest extends ApplicationTest {
         assertThat(labels).extracting(Label::getText).containsExactly("Sita Devi", "9848011111");
         assertThat(labels.get(1).getStyleClass()).contains("muted");
         assertThat(labels.get(0).getStyleClass()).doesNotContain("muted");
+        clickOn(labels.get(0));   // a chosen row keeps the phone grey
+        List<Text> drawn = lookup("#billsTable .customer-cell .label .text").queryAllAs(Text.class).stream().toList();
+        assertThat(drawn).extracting(Text::getText).containsExactly("Sita Devi", "9848011111");
+        assertThat(drawn.get(1).getFill()).isNotEqualTo(drawn.get(0).getFill());
     }
 
     @Test
