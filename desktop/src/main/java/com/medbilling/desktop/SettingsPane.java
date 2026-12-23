@@ -203,7 +203,7 @@ public final class SettingsPane extends BorderPane {
         boolean on = services.session().loginsOn();
         staffNote.setText(on
                 ? "Everyone signs in with their name and PIN. Staff can bill, stock in and see bills. Owners can "
-                        + "also change settings and staff, and cancel bills."
+                        + "also edit items and correct stock, change settings and staff, and cancel bills."
                 : "Logins are off. Add an owner to turn them on: then everyone signs in with their name and PIN.");
         staffList.getChildren().clear();
         for (Staff s : services.session().staff().all()) {
