@@ -402,7 +402,7 @@ public final class BillsPane extends BorderPane {
     private DayEnd dayEnd() {
         LocalDate day = billsDate.getValue() == null ? LocalDate.now(services.clock()) : billsDate.getValue();
         if (dayEnd == null || !dayEnd.day().equals(day)) {
-            dayEnd = DayEnd.of(day, services.bills().billsOn(day));
+            dayEnd = DayEnd.from(services.bills(), day);
         }
         return dayEnd;
     }
@@ -420,9 +420,32 @@ public final class BillsPane extends BorderPane {
         total.getStyleClass().add("day-end-total");
         total.setAmount(day.collected());
         dayEndGrid.add(collected, 0, row);
-        dayEndGrid.add(cell(day.bills() + (day.bills() == 1 ? " bill" : " bills")), 1, row);
+        dayEndGrid.add(cell(bills(day.bills())), 1, row);
         dayEndGrid.add(total, 2, row++);
+        if (!day.refunds().isEmpty()) {   // earlier days' bills cancelled today: handed back out of today's takings
+            MoneyLabel back = money(day.refundAmount().negate());
+            back.setId("dayEndRefunds");
+            dayEndGrid.add(cell("Refunds"), 0, row);
+            dayEndGrid.add(cell(bills(day.refunds().size())), 1, row);
+            dayEndGrid.add(back, 2, row++);
+            Label netLabel = new Label("Net collected");
+            netLabel.getStyleClass().add("semibold");
+            MoneyLabel net = money(day.net());
+            net.setId("dayEndNet");
+            net.getStyleClass().add("day-end-total");
+            dayEndGrid.add(netLabel, 0, row);
+            dayEndGrid.add(net, 2, row++);
+        }
         row = section(row, "By payment", "Bills", day.byMode());
+        if (!day.refunds().isEmpty()) {
+            row = heading(row, "Refunds for earlier bills", "Made on", "Amount");
+            for (DayEnd.Refund r : day.refunds()) {
+                dayEndGrid.add(cell(r.billNo() + " (" + r.mode().label() + ")"), 0, row);
+                dayEndGrid.add(cell(r.madeOn().format(DAY)), 1, row);
+                dayEndGrid.add(money(r.amount().negate()), 2, row++);
+            }
+            row = section(row, "Net by payment", "", day.netByMode());
+        }
         if (!day.byCounter().isEmpty()) {
             row = section(row, "By counter", "Bills", day.byCounter());
         }
@@ -471,6 +494,10 @@ public final class BillsPane extends BorderPane {
             dayEndGrid.add(h, col, row);
         }
         return row + 1;
+    }
+
+    private static String bills(int n) {
+        return n + (n == 1 ? " bill" : " bills");
     }
 
     private static Label cell(String text) {

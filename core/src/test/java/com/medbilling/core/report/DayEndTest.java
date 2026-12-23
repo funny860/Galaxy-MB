@@ -21,7 +21,11 @@ import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
 import com.medbilling.core.stock.BatchRepository;
 import java.io.StringWriter;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -67,7 +71,7 @@ class DayEndTest {
     }
 
     private DayEnd today() {
-        return DayEnd.of(TODAY, bills.billsOn(TODAY));
+        return DayEnd.from(bills, TODAY);
     }
 
     @Test
@@ -88,6 +92,86 @@ class DayEndTest {
                 new DayEnd.Row("Not signed in", 1, payable(fromCounter2)));
         assertThat(day.cancelled()).containsExactly(new DayEnd.Row(cancelled.billNo(), 1, payable(cancelled)));
         assertThat(day.cancelledAmount()).isEqualTo(payable(cancelled));
+    }
+
+    /** A bill made yesterday, as the shop's clock read then. */
+    private Bill sellYesterday(Product p, int units, PaymentMode mode) {
+        Clock yesterday = Clock.offset(CLOCK, Duration.ofDays(-1));
+        BatchRepository then = new BatchRepository(db, yesterday);
+        BillDraft d = new BillDraft(then, yesterday);
+        d.addProduct(p, units);
+        d.setPaymentMode(mode);
+        return new BillService(db, then, new CustomerRepository(db, yesterday), yesterday).finalizeBill(d, "Asha");
+    }
+
+    @Test
+    void aBillCancelledOnALaterDayStaysInTheDayItWasMadeAndIsARefundOnTheDayOfTheCancel() {
+        Bill old = sellYesterday(DOLO, 10, PaymentMode.CASH);
+        DayEnd before = DayEnd.from(bills, TODAY.minusDays(1));
+        assertThat(before.collected()).isEqualTo(payable(old));
+        DayEnd todayBefore = today();
+
+        bills.cancel(old.billNo());   // the customer brings it back today
+
+        assertThat(DayEnd.from(bills, TODAY.minusDays(1)))
+                .as("the day the bill was made, as it was banked").isEqualTo(before);
+        DayEnd day = today();
+        assertThat(day.collected()).as("today's sales").isEqualTo(todayBefore.collected());
+        assertThat(day.cancelled()).isEqualTo(todayBefore.cancelled());
+        assertThat(day.refunds()).containsExactly(
+                new DayEnd.Refund(old.billNo(), TODAY.minusDays(1), PaymentMode.CASH, payable(old)));
+        assertThat(day.refundAmount()).isEqualTo(payable(old));
+        assertThat(day.net()).isEqualTo(payable(a, b, c, fromCounter2).minus(payable(old)));
+        assertThat(day.netByMode()).containsExactly(
+                new DayEnd.Row("Cash", 2, payable(a, fromCounter2).minus(payable(old))),
+                new DayEnd.Row("UPI", 2, payable(b, c)),
+                new DayEnd.Row("Card", 0, Money.ZERO));
+        assertThat(DayEnd.from(bills, TODAY.plusDays(1)).refunds()).isEmpty();
+    }
+
+    @Test
+    void aBillCancelledBeforeCancelTimesWereKeptStaysCancelledOnItsOwnDay() {
+        Bill old = sellYesterday(DOLO, 10, PaymentMode.UPI);
+        bills.cancel(old.billNo());
+        db.inTransaction(x -> {
+            try (var s = x.prepareStatement("UPDATE bills SET cancelled_at = NULL WHERE bill_no = ?")) {
+                s.setString(1, old.billNo());
+                return s.executeUpdate();
+            }
+        });
+        DayEnd made = DayEnd.from(bills, TODAY.minusDays(1));
+        assertThat(made.collected()).isEqualTo(Money.ZERO);
+        assertThat(made.cancelled()).containsExactly(new DayEnd.Row(old.billNo(), 1, payable(old)));
+        assertThat(made.refunds()).isEmpty();
+        assertThat(today().refunds()).isEmpty();
+        assertThat(today().net()).isEqualTo(today().collected());
+    }
+
+    @Test
+    void printAndCsvShowTheRefundsAndWhatIsLeftToCollect() throws Exception {
+        Bill old = sellYesterday(DOLO, 10, PaymentMode.CASH);
+        bills.cancel(old.billNo());
+        DayEnd day = today();
+        String refund = "-" + payable(old).toPlainString();
+        String netCash = payable(a, fromCounter2).minus(payable(old)).toPlainString();
+
+        List<String> out = DayEndPrint.format(day, SHOP);
+        assertThat(out).allMatch(l -> l.length() <= 32);
+        assertThat(out).containsSubsequence(
+                lr("Collected Rs.", payable(a, b, c, fromCounter2).toPlainString()),
+                lr("Refunds Rs.", refund),
+                lr("Net collected Rs.", day.net().toPlainString()),
+                "By payment",
+                "Refunds for earlier bills", lr(old.billNo(), refund), "  Made 16-12-2026, paid by Cash",
+                "Net by payment", lr("Cash", netCash), lr("UPI", payable(b, c).toPlainString()), lr("Card", "0.00"));
+
+        StringWriter csv = new StringWriter();
+        DayEndCsv.write(day, csv);
+        assertThat(csv.toString()).contains(
+                "Refund,\"" + old.billNo() + " (made 16-12-2026, Cash)\",1," + refund + ",,,\r\n",
+                "Total,Refunds for earlier bills,1," + refund + ",,,\r\n",
+                "Total,Net collected,," + day.net().toPlainString() + ",,,\r\n",
+                "Net by payment,Cash,," + netCash + ",,,\r\n");
     }
 
     @Test
@@ -119,7 +203,7 @@ class DayEndTest {
 
     @Test
     void aDayWithNoBillsStillListsEveryPaymentMode() {
-        DayEnd day = DayEnd.of(TODAY.minusDays(1), bills.billsOn(TODAY.minusDays(1)));
+        DayEnd day = DayEnd.from(bills, TODAY.minusDays(1));
         assertThat(day.bills()).isZero();
         assertThat(day.collected()).isEqualTo(Money.ZERO);
         assertThat(day.byMode()).extracting(DayEnd.Row::name).containsExactly("Cash", "UPI", "Card");
@@ -139,7 +223,53 @@ class DayEndTest {
                 "By counter", lr("Counter 2 (1)", payable(fromCounter2).toPlainString()),
                 "By staff", lr("Asha (2)", payable(a, c).toPlainString()),
                 "Cancelled, not in the totals", lr(cancelled.billNo(), payable(cancelled).toPlainString()));
-        assertThat(out).anyMatch(l -> l.startsWith("GST 18% Tx "));
+        assertThat(out).anyMatch(l -> l.startsWith("GST 18%"));
+        assertThat(out).noneMatch(l -> l.startsWith("Refunds") || l.startsWith("Net "));
+    }
+
+    @Test
+    void noPrintedLineIsCutAtEitherReceiptWidth() {
+        DayEnd day = new DayEnd(TODAY, 312, Money.ofPaise(1_256_789_00L), Money.ofPaise(22_221_11L),
+                Money.ofPaise(-4_00L), Money.ofPaise(1_234_567_89L),
+                List.of(new DayEnd.Row("Cash", 200, Money.ofPaise(1_000_000_00L)),
+                        new DayEnd.Row("UPI", 100, Money.ofPaise(200_000_00L)),
+                        new DayEnd.Row("Card", 12, Money.ofPaise(34_567_89L))),
+                List.of(new DayEnd.Row("Main counter", 300, Money.ofPaise(1_200_000_00L)),
+                        new DayEnd.Row("Counter 12", 12, Money.ofPaise(34_567_89L))),
+                List.of(new DayEnd.Row("Asha Lakshmi Narayanan Subramaniam", 150, Money.ofPaise(1_134_567_89L)),
+                        new DayEnd.Row(DayEnd.NOBODY, 162, Money.ofPaise(100_000_00L))),
+                List.of(new GstSlab(1200, Money.ofPaise(4500_00L), Money.ofPaise(270_00L), Money.ofPaise(270_00L)),
+                        new GstSlab(1800, Money.ofPaise(98_765_432_10L), Money.ofPaise(8_888_888_89L),
+                                Money.ofPaise(8_888_888_89L))),
+                List.of(new DayEnd.Row("26-27/C12-000123", 1, Money.ofPaise(12_345_67L))),
+                List.of(new DayEnd.Refund("26-27/C12-000099", TODAY.minusDays(3), PaymentMode.CARD,
+                        Money.ofPaise(98_765_43L))));
+        for (int w : new int[] {32, 48}) {
+            ShopProfile shop = new ShopProfile("SRI VENKATESHWARA MEDICAL AND GENERAL STORES", "", "", "", "", "", w,
+                    "");
+            List<String> out = DayEndPrint.format(day, shop);
+            assertThat(out).as("width %d", w).allMatch(l -> l.length() <= w).allMatch(l -> !l.endsWith(" "));
+            assertThat(out).as("width %d", w).containsSubsequence("GST 12%", lr("  Taxable value", "4500.00", w),
+                    lr("  CGST", "270.00", w), lr("  SGST", "270.00", w));
+            for (String amount : amounts(day)) {
+                assertThat(out).as("width %d: %s printed whole", w, amount)
+                        .anyMatch(l -> l.matches(".*[ -]" + Pattern.quote(amount)));
+            }
+            String text = String.join(" ", out.stream().map(String::strip).toList());
+            assertThat(text).as("width %d", w).contains(shop.name(), "Asha Lakshmi Narayanan Subramaniam (150)",
+                    "26-27/C12-000099", "Made 14-12-2026, paid by Card", "Cancelled, not in the totals");
+        }
+    }
+
+    /** Every amount the day end prints, without its sign. */
+    private static List<String> amounts(DayEnd day) {
+        List<Money> all = new ArrayList<>(List.of(day.gross(), day.discount(), day.roundOff(), day.collected(),
+                day.refundAmount(), day.net(), day.cancelledAmount()));
+        Stream.of(day.byMode(), day.byCounter(), day.byStaff(), day.cancelled(), day.netByMode())
+                .flatMap(List::stream).forEach(r -> all.add(r.amount()));
+        day.gst().forEach(s -> all.addAll(List.of(s.taxable(), s.cgst(), s.sgst())));
+        day.refunds().forEach(r -> all.add(r.amount()));
+        return all.stream().map(m -> Money.ofPaise(Math.abs(m.paise())).toPlainString()).toList();
     }
 
     @Test
@@ -154,11 +284,17 @@ class DayEndTest {
                 "Payment,UPI,2," + payable(b, c).toPlainString() + ",,,\r\n",
                 "Staff,Not signed in,1," + payable(fromCounter2).toPlainString() + ",,,\r\n",
                 "Cancelled," + cancelled.billNo() + ",1," + payable(cancelled).toPlainString() + ",,,\r\n",
-                "Total,\"Cancelled, not in the totals\",1," + payable(cancelled).toPlainString() + ",,,\r\n");
+                "Total,\"Cancelled, not in the totals\",1," + payable(cancelled).toPlainString() + ",,,\r\n",
+                "Total,Refunds for earlier bills,0,0.00,,,\r\n",
+                "Total,Net collected,," + payable(a, b, c, fromCounter2).toPlainString() + ",,,\r\n");
         assertThat(csv).containsPattern("GST,18%,,[0-9.]+,[0-9.]+,[0-9.]+,[0-9.]+\r\n");
     }
 
     private static String lr(String left, String right) {
-        return left + " ".repeat(32 - left.length() - right.length()) + right;
+        return lr(left, right, 32);
+    }
+
+    private static String lr(String left, String right, int w) {
+        return left + " ".repeat(w - left.length() - right.length()) + right;
     }
 }

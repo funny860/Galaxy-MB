@@ -8,14 +8,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.medbilling.core.TestData;
 import com.medbilling.core.billing.Bill;
 import com.medbilling.core.billing.BillDraft;
+import com.medbilling.core.billing.BillService;
 import com.medbilling.core.billing.PaymentMode;
+import com.medbilling.core.customer.CustomerRepository;
 import com.medbilling.core.money.Money;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.staff.Staff;
 import com.medbilling.core.staff.StaffRole;
+import com.medbilling.core.stock.BatchRepository;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import javafx.geometry.Orientation;
@@ -136,6 +141,38 @@ class BillsPaneTest extends ApplicationTest {
         assertThat(lookup("#billsMessage").queryLabeled().getText()).isEqualTo("Sent the day end to the printer");
         clickOn("#billsViewButton");
         assertThat(lookup("#billsTable").query().isVisible()).isTrue();
+    }
+
+    @Test
+    void dayEndShowsRefundsForEarlierBillsAndWhatIsLeftToCollect() {
+        Money sales = services.bills().billsOn(TODAY).get(0).totals().payable();
+        Clock yesterday = Clock.offset(CLOCK, Duration.ofDays(-1));
+        BatchRepository then = new BatchRepository(services.db(), yesterday);
+        BillDraft d = new BillDraft(then, yesterday);
+        d.addProduct(TestData.COFREX, 1);
+        d.setPaymentMode(PaymentMode.UPI);
+        Bill old = new BillService(services.db(), then, new CustomerRepository(services.db(), yesterday), yesterday)
+                .finalizeBill(d, "Asha");
+        interact(() -> {
+            services.bills().cancel(old.billNo());   // brought back today
+            Theme.apply(pane.getScene(), true);
+            pane.getScene().getWindow().setWidth(1226);   // beside the wider Large text rail on a 1366 x 768 screen
+        });
+        Money back = old.totals().payable();
+        clickOn("#dayEndViewButton");
+        assertThat(lookup("#dayEndCollected").<MoneyLabel>query().getAmount()).isEqualTo(sales);
+        assertThat(lookup("#dayEndRefunds").<MoneyLabel>query().getAmount()).isEqualTo(back.negate());
+        assertThat(lookup("#dayEndNet").<MoneyLabel>query().getAmount()).isEqualTo(sales.minus(back));
+        assertThat(lookup("#dayEnd .label").queryAllAs(Label.class)).extracting(Label::getText)
+                .contains("Refunds", "Net collected", "Refunds for earlier bills", old.billNo() + " (UPI)",
+                        "16 Dec 2026", "Net by payment");
+        assertThat(lookup("#billPreview .label").queryAllAs(Label.class)).extracting(Label::getText)
+                .anyMatch(t -> t.startsWith("Refunds for earlier bills"))
+                .anyMatch(t -> t.startsWith("Net collected Rs."));
+        assertThat(cutIn(".bills-pane")).isEmpty();
+        interact(() -> lookup("#billsDate").<javafx.scene.control.DatePicker>query().setValue(TODAY.minusDays(1)));
+        assertThat(lookup("#dayEndCollected").<MoneyLabel>query().getAmount()).as("the day it was made")
+                .isEqualTo(back);
     }
 
     @Test
