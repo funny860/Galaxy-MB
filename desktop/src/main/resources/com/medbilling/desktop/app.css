@@ -1104,3 +1104,27 @@
     -fx-border-radius: 0.25em;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 3, 0, 0, 0);
 }
+
+
+/* Using a phone as the camera: the code for the phone to scan, its address, and what the phone sent */
+
+.phone-panel {
+    -fx-spacing: 0.75em;
+    -fx-padding: 0.75em;
+}
+
+.phone-title {
+    -fx-font-weight: bold;
+}
+
+.phone-address {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+}
+
+.button.camera-on {
+    -fx-background-color: -mb-green-tint;
+}
+
+.button.camera-on .icon {
+    -fx-icon-color: -mb-green-dark;
+}

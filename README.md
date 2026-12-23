@@ -167,6 +167,15 @@ every counter. Suggestions get better with a few photos of each pack, taken the 
 
 The camera can't tell loose tablets apart.
 
+### Using a phone
+
+A phone on the shop Wi-Fi can be the camera, with nothing to install. In Billing, tap the phone button beside the
+scan box, then scan the code shown with the phone's camera and open the page. Tap **Take a photo of the pack**:
+each photo adds one pack, and the phone shows what was added. If no code is read, the counter shows what the pack
+looks like and adds nothing until you tap one. Tap **Stop using the phone** when done; the address then stops
+working, and a new one is made next time. Each counter can have its own phone. The first time, Windows may ask
+whether to allow MedBilling on the network: choose **Allow** for private networks.
+
 ## Items and stock corrections
 
 **Items** (F7) lists every medicine, or only those whose stock has gone below zero, or expired batches still in
