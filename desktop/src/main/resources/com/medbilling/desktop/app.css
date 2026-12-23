@@ -756,16 +756,8 @@
 }
 
 /* Bills: Bills or Day end */
-.segmented .toggle-button {
-    -fx-background-radius: 0;
-}
-
-.segmented .toggle-button:first-child {
-    -fx-background-radius: 0.5em 0 0 0.5em;
-}
-
-.segmented .toggle-button:last-child {
-    -fx-background-radius: 0 0.5em 0.5em 0;
+.segmented {
+    -fx-spacing: 4;
 }
 
 .segmented .toggle-button:selected {
@@ -802,6 +794,8 @@
 .lock-name {
     -fx-font-size: 0.6875em;
     -fx-text-fill: -mb-muted;
+    -fx-wrap-text: true;
+    -fx-text-alignment: center;
 }
 
 .lock-screen {

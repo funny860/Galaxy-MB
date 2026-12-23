@@ -35,6 +35,8 @@ public final class DayEndCsv {
                     s.sgst().toPlainString());
         }
         rows(csv, "Cancelled", day.cancelled());
+        csv.printRecord("Total", "Cancelled, not in the totals", day.cancelled().size(),
+                day.cancelledAmount().toPlainString(), "", "", "");
         csv.flush();
     }
 

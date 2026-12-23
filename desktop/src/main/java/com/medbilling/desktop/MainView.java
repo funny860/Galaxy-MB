@@ -143,6 +143,7 @@ public final class MainView extends BorderPane {
         Label text = new Label("Lock");
         text.getStyleClass().add("rail-label");
         lockName.getStyleClass().add("lock-name");
+        lockName.setMaxWidth(Double.MAX_VALUE);                  // a long name wraps under Lock
         VBox face = new VBox(2, Icons.of(Feather.LOCK), text, lockName);
         face.setAlignment(Pos.CENTER);
         lockButton.setGraphic(face);

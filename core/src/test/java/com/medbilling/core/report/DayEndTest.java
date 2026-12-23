@@ -153,7 +153,8 @@ class DayEndTest {
                 "Total,Collected,4," + payable(a, b, c, fromCounter2).toPlainString() + ",,,\r\n",
                 "Payment,UPI,2," + payable(b, c).toPlainString() + ",,,\r\n",
                 "Staff,Not signed in,1," + payable(fromCounter2).toPlainString() + ",,,\r\n",
-                "Cancelled," + cancelled.billNo() + ",1," + payable(cancelled).toPlainString() + ",,,\r\n");
+                "Cancelled," + cancelled.billNo() + ",1," + payable(cancelled).toPlainString() + ",,,\r\n",
+                "Total,\"Cancelled, not in the totals\",1," + payable(cancelled).toPlainString() + ",,,\r\n");
         assertThat(csv).containsPattern("GST,18%,,[0-9.]+,[0-9.]+,[0-9.]+,[0-9.]+\r\n");
     }
 
