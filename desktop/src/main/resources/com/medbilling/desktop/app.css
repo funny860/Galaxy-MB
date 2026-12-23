@@ -1116,3 +1116,7 @@
     -fx-background-color: transparent;
     -fx-border-color: transparent;
 }
+
+.table-row-cell:filled:selected .customer-cell .muted .text {
+    -fx-fill: -mb-muted;
+}

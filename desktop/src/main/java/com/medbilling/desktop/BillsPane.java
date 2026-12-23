@@ -299,7 +299,6 @@ public final class BillsPane extends BorderPane {
                 }
                 if (!bill.customerPhone().isBlank()) {
                     Label phone = new Label(bill.customerPhone());
-                    phone.setMinWidth(Region.USE_PREF_SIZE);
                     if (!box.getChildren().isEmpty()) {
                         phone.getStyleClass().add("muted");
                     }
