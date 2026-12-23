@@ -194,6 +194,59 @@ public final class TestImages {
         return lit(scene, light, 6, seed);
     }
 
+    /**
+     * What a fixed webcam sees behind the counter, {@code width} by {@code height}: shelves full of medicine cartons,
+     * each one different, with the shelf boards between the rows.
+     */
+    public static BufferedImage shelf(int width, int height, long seed) {
+        Random random = new Random(seed);
+        BufferedImage out = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = out.createGraphics();
+        smooth(g);
+        g.setColor(new Color(120, 90, 60));
+        g.fillRect(0, 0, width, height);
+        int rows = 5;
+        int columns = 8;
+        int rowHeight = height / rows;
+        int columnWidth = width / columns;
+        int n = 0;
+        for (int row = 0; row < rows; row++) {
+            for (int column = 0; column < columns; column++) {
+                n++;
+                Color colour = new Color(40 + random.nextInt(200), 40 + random.nextInt(200), 40 + random.nextInt(200));
+                BufferedImage carton = pack(SHELF_BRANDS[random.nextInt(SHELF_BRANDS.length)] + " " + n,
+                        "Tablets IP " + (5 * (1 + random.nextInt(100))) + " mg", "Pharma Ltd", colour, seed * 100 + n);
+                int w = columnWidth - 6 - random.nextInt(14);
+                int h = rowHeight - 14 - random.nextInt(18);
+                g.drawImage(carton, column * columnWidth + 3, row * rowHeight + rowHeight - 6 - h, w, h, null);
+            }
+            g.setColor(new Color(90, 60, 35));
+            g.fillRect(0, row * rowHeight + rowHeight - 6, width, 6);
+        }
+        g.dispose();
+        return out;
+    }
+
+    private static final String[] SHELF_BRANDS = {"AZITHRAL", "PAN 40", "CROCIN", "ALLEGRA", "MONTEK", "LIV 52",
+        "BECOSULES", "ZINCOVIT", "SHELCAL", "TELMA", "AMLOKIND", "GLYCOMET", "RANTAC", "OMEZ", "CALPOL", "DIGENE"};
+
+    /**
+     * A fixed camera's frame: the {@code background} with the pack held up in it (scaled, turned, its top-left corner
+     * at x, y), lit and with camera noise of its own.
+     */
+    public static BufferedImage heldUp(BufferedImage background, BufferedImage pack, double scale, double degrees,
+            int x, int y, long seed) {
+        BufferedImage scene = new BufferedImage(background.getWidth(), background.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = scene.createGraphics();
+        g.drawImage(background, 0, 0, null);
+        if (pack != null) {
+            g.drawImage(rotated(scaled(pack, scale), degrees), x, y, null);
+        }
+        g.dispose();
+        return lit(scene, 1.0, 6, seed);
+    }
+
     /** A white border, as printed codes have; ZXing's Data Matrix writer leaves none. */
     private static BufferedImage withQuietZone(BufferedImage src) {
         int pad = Math.max(src.getWidth(), src.getHeight()) / 12;

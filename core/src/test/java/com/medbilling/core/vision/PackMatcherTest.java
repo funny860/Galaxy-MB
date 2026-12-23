@@ -88,6 +88,40 @@ class PackMatcherTest {
         assertThat(matcher.match(new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB))).isEmpty();
     }
 
+    /**
+     * A fixed webcam sees the same shelves of cartons behind every pack. The shelves are in every taught photo and in
+     * every picture, so they must not count: only the pack held up does.
+     */
+    @ParameterizedTest(name = "pack at {0} of its size")
+    @CsvSource({"0.6", "0.9"})
+    void theShelvesBehindAFixedCameraAreNotAPack(double scale) {
+        Database shop = TestData.seededDb();
+        try {
+            PackPhotoRepository taught = new PackPhotoRepository(shop, CLOCK);
+            PackMatcher shelfMatcher = new PackMatcher(taught);
+            BufferedImage shelves = TestImages.shelf(1280, 720, 5);
+            taught.save(DOLO.id(), TestImages.heldUp(shelves, DOLO_PACK, scale, 0, 160, 120, 1));
+            taught.save(CEFIX.id(), TestImages.heldUp(shelves, CEFIX_PACK, scale, -6, 520, 260, 2));
+            taught.save(COFREX.id(), TestImages.heldUp(shelves, COFREX_PACK, scale, 5, 700, 90, 3));
+
+            assertThat(shelfMatcher.match(TestImages.heldUp(shelves, DOLO_PACK, scale, 8, 420, 230, 11)))
+                    .first().extracting(PackSuggestion::productId).isEqualTo(DOLO.id());
+            assertThat(shelfMatcher.match(TestImages.heldUp(shelves, CEFIX_PACK, scale, 4, 250, 160, 12)))
+                    .first().extracting(PackSuggestion::productId).isEqualTo(CEFIX.id());
+            assertThat(shelfMatcher.match(TestImages.heldUp(shelves, COFREX_PACK, scale, -7, 380, 280, 13)))
+                    .first().extracting(PackSuggestion::productId).isEqualTo(COFREX.id());
+
+            assertThat(shelfMatcher.match(TestImages.heldUp(shelves, null, 1, 0, 0, 0, 14)))
+                    .as("nothing held up").extracting(PackSuggestion::strength)
+                    .doesNotContain(PackSuggestion.Strength.STRONG, PackSuggestion.Strength.FAIR);
+            assertThat(shelfMatcher.match(TestImages.heldUp(shelves, UNTAUGHT_PACK, scale, 3, 400, 200, 15)))
+                    .as("a pack nobody taught").extracting(PackSuggestion::strength)
+                    .doesNotContain(PackSuggestion.Strength.STRONG, PackSuggestion.Strength.FAIR);
+        } finally {
+            shop.close();
+        }
+    }
+
     @Test
     void aPhotoTaughtAfterwardsOrOnAnotherCounterIsFoundToo() {
         assertThat(matcher.match(photographed(UNTAUGHT_PACK, 1.0, 0, 1.0, 9))).isEmpty();
