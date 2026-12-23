@@ -297,6 +297,20 @@ class BillingCameraTest extends ApplicationTest {
         assertThat(lookup("#cameraMessage").queryLabeled().getText()).startsWith("Photo saved for CEFIX 200 TAB");
     }
 
+    @Test
+    void theTeachWindowSaysWhatItsListIsFor() {
+        clickOn("#cameraButton");
+        waitUntil(() -> !lookup("#cameraTeachButton").queryButton().isDisabled());
+        clickOn("#cameraTeachButton");
+        assertThat(lookup("#linkResultsEmpty").queryLabeled().getText())
+                .isEqualTo("Medicines matching what you type show here");
+        clickOn("#linkSearch").write("qqzzx");
+        assertThat(lookup("#linkResultsEmpty").queryLabeled().getText())
+                .isEqualTo("No medicine matches \"qqzzx\". Check the spelling, or add it at Stock in.");
+        assertThat(lookup("#linkResultsEmpty").query().isVisible()).isTrue();
+        type(KeyCode.ESCAPE);
+    }
+
     private Node resultNamed(String name) {
         return lookup("#linkResults .list-cell").match((Labeled cell) -> cell.getText() != null
                 && cell.getText().startsWith(name)).query();
