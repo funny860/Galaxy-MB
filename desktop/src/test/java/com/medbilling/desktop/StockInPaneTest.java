@@ -211,6 +211,19 @@ class StockInPaneTest extends ApplicationTest {
     }
 
     @Test
+    void anEmptyTypedFormShowsNoError() {      // "No items found in the file" is for a file, not a form to fill
+        clickOn("#distributorField").write("ABC Pharma");
+        clickOn("#invoiceNoField").write("INV-10");
+        clickOn("#typeBillButton");
+        assertThat(lookup("#errorsList").queryListView().getItems()).isEmpty();
+        typeRow("DOLO 650 TAB", "1x10", "DL1", "08/27", "10", "", "30.20", "", "5", "");
+        clickOn(row("#previewTable", 0));
+        clickOn("#removeRowButton");
+        assertThat(lookup("#errorsList").queryListView().getItems()).isEmpty();
+        assertThat(lookup("#importButton").query().isDisabled()).isTrue();
+    }
+
+    @Test
     void aTypedRowCanBeRemovedAndTheFileCanStillBeUsed() throws Exception {
         clickOn("#distributorField").write("ABC Pharma");
         clickOn("#invoiceNoField").write("INV-9");

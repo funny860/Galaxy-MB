@@ -505,9 +505,14 @@ public final class StockInPane extends BorderPane {
         hideStickerButton();
         dropLabel.setText(DROP_TEXT);
         showTyping(true);
-        parsed = typed.parsed();
+        parsed = typedRows();
         rebuild();
         typedName.requestFocus();
+    }
+
+    /** The typed rows to check, or nothing while none are typed: an empty form is not an empty file. */
+    private ParsedInvoice typedRows() {
+        return typed.isEmpty() ? null : typed.parsed();
     }
 
     /** Back to dropping a file; the typed rows stay for later. */
@@ -534,7 +539,7 @@ public final class StockInPane extends BorderPane {
                 typedRate, typedGst, typedHsn)) {
             f.clear();
         }
-        parsed = typed.parsed();
+        parsed = typedRows();
         rebuild();
         typedName.requestFocus();
     }
@@ -545,7 +550,7 @@ public final class StockInPane extends BorderPane {
             return;
         }
         typed.remove(line.row().rowNumber());
-        parsed = typed.parsed();
+        parsed = typedRows();
         rebuild();
     }
 
