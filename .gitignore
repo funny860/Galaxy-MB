@@ -25,3 +25,6 @@ replay_pid*
 
 # Build output
 target/
+
+# Working copies made by Claude Code agents
+.claude/worktrees/

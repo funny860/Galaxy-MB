@@ -76,10 +76,12 @@ public final class SyncClient {
             JsonObject ask = new JsonObject();
             ask.addProperty("name", counterName);
             ask.addProperty("schema", db.schemaVersion());
+            ask.addProperty("sync", SyncServer.SYNC_VERSION);
             int number = json(post(http, at, "/join", key, "join", ask, REQUEST_TIMEOUT)).get("number").getAsInt();
             JsonObject copyAsk = new JsonObject();
             copyAsk.addProperty("counter", number);
             copyAsk.addProperty("schema", db.schemaVersion());
+            copyAsk.addProperty("sync", SyncServer.SYNC_VERSION);
             byte[] copy = post(http, at, "/snapshot", key, "snapshot", copyAsk, SNAPSHOT_TIMEOUT);
             Path file = Files.createTempFile("medbilling-join", ".db");
             try {
@@ -168,6 +170,7 @@ public final class SyncClient {
             JsonObject ask = new JsonObject();
             ask.addProperty("counter", me);
             ask.addProperty("schema", db.schemaVersion());
+            ask.addProperty("sync", SyncServer.SYNC_VERSION);
             ask.addProperty("after", number(PULLED_SEQ));
             ask.add("changes", Json.gson().toJsonTree(own));
             JsonObject reply = json(post(http, address, "/sync", key, "sync", ask, REQUEST_TIMEOUT));

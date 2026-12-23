@@ -258,4 +258,24 @@ class SyncTest {
         assertThat(SyncServer.class).isNotNull();
         assertThat(System.getProperty("sun.net.httpserver.maxReqTime")).isEqualTo("30");
     }
+
+    @Test
+    void aCounterOnOtherSoftwareIsToldToUpdate() throws Exception {
+        joinC2();
+        com.google.gson.JsonObject older = new com.google.gson.JsonObject();   // what counters before sync 2 sent
+        older.addProperty("counter", 2);
+        older.addProperty("schema", main.db.schemaVersion());
+        older.addProperty("after", 0);
+        older.add("changes", new com.google.gson.JsonArray());
+        byte[] sealed = Sealed.seal(ShopKey.derive(key), "sync",
+                older.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var reply = java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest
+                .newBuilder(java.net.URI.create("http://" + addr + "/sync"))
+                .POST(java.net.http.HttpRequest.BodyPublishers.ofByteArray(sealed)).build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString());
+        assertThat(reply.statusCode()).isEqualTo(409);
+        assertThat(reply.body()).isEqualTo(
+                "Counter software versions differ. Update every counter to the same MedBilling version.");
+        assertThat(client.syncOnce().connected()).isTrue();                   // the same version still syncs
+    }
 }

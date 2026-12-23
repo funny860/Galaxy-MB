@@ -56,8 +56,9 @@ class StatusTextTest {
     @Test
     void otherSyncProblemsAreNamed() {
         assertThat(StatusText.of(JOINED, 3, 0, new SyncStatus(false, at(10, 40), 0,
-                "Update this counter to the same version as the main counter"), at(9, 12), TODAY))
-                .isEqualTo("Counter 3 · Update this counter to the same version as the main counter");
+                "Counter software versions differ. Update every counter to the same MedBilling version."), at(9, 12),
+                TODAY))
+                .isEqualTo("Counter 3 · Counter software versions differ. Update every counter to the same MedBilling version.");
         assertThat(StatusText.of(JOINED, 2, 0, new SyncStatus(false, null, 2, "Main counter not reachable"),
                 at(9, 12), TODAY)).isEqualTo("Main counter not reachable. Billing continues. 2 bills to send.");
     }

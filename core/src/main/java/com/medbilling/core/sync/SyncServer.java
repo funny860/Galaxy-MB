@@ -47,7 +47,13 @@ public final class SyncServer {
     public static final int HTTP_PORT = 47800;
     public static final int DISCOVERY_PORT = 47801;
     static final int BATCH = 500;
-    static final String OTHER_VERSION = "Update this counter to the same version as the main counter";
+    /**
+     * The sync format these counters speak. Raise it with any change to what counters send each other, including
+     * a new kind of change; counters on another number are refused, as are counters whose data has another schema.
+     */
+    public static final int SYNC_VERSION = 2;
+    static final String OTHER_VERSION =
+            "Counter software versions differ. Update every counter to the same MedBilling version.";
     static final String NOT_JOINED = "This counter is not joined to this main counter";
 
     private final Database db;
@@ -194,7 +200,8 @@ public final class SyncServer {
             } catch (WrongKeyException e) {
                 throw new Refused(403, e.getMessage());
             }
-            if (!request.has("schema") || request.get("schema").getAsInt() != db.schemaVersion()) {
+            if (!request.has("schema") || request.get("schema").getAsInt() != db.schemaVersion()
+                    || !request.has("sync") || request.get("sync").getAsInt() != SYNC_VERSION) {
                 throw new Refused(409, OTHER_VERSION);
             }
             byte[] reply = Sealed.seal(key, purpose + "-reply", answer.answer(request));
