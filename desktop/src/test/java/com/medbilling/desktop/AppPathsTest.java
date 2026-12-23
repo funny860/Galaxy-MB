@@ -29,4 +29,15 @@ class AppPathsTest {
         System.clearProperty("medbilling.home");
         assertThat(AppPaths.dataDir().toString()).containsIgnoringCase("medbilling");
     }
+
+    @Test
+    void onAMacUnderApplicationSupportInTheUsersLibrary() {
+        assertThat(AppPaths.dataDir(null, "Mac OS X", null, "/Users/shop"))
+                .isEqualTo(Path.of("/Users/shop/Library/Application Support/MedBilling"));
+    }
+
+    @Test
+    void onLinuxUnderAHiddenFolderInTheUsersHome() {
+        assertThat(AppPaths.dataDir(null, "Linux", null, "/home/shop")).isEqualTo(Path.of("/home/shop/.medbilling"));
+    }
 }
