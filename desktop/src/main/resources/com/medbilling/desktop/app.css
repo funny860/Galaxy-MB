@@ -743,6 +743,7 @@
     -fx-background-color: -mb-foil;
 }
 
+
 /* Items */
 
 .items-pane {
@@ -874,12 +875,6 @@
 
 /* A chosen filter, mode or reason reads as chosen. */
 .items-filters .toggle-button:selected, .correct-stock-dialog .toggle-button:selected {
-/* Payment mode beside Save */
-.pay-mode .toggle-button {
-    -fx-padding: 0 0.5em;
-}
-
-.pay-mode .toggle-button:selected {
     -fx-background-color: -mb-green, -mb-green-tint;
     -fx-background-insets: 0, 2;
     -fx-text-fill: -mb-green-dark;
@@ -900,6 +895,9 @@
     -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
     -fx-font-size: 0.8125em;
     -fx-text-fill: -mb-muted;
+}
+
+
 /* Camera: live picture beside the scan box, pack suggestions, teaching a pack */
 
 .camera-panel {
@@ -980,6 +978,21 @@
 .match-weak {
     -fx-text-fill: -mb-red;
     -fx-background-color: -mb-red-tint;
+}
+
+
+/* Payment mode beside Save */
+.pay-mode .toggle-button {
+    -fx-padding: 0 0.5em;
+}
+
+.pay-mode .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
 /* Bills: Bills or Day end */
 .segmented {
     -fx-spacing: 4;

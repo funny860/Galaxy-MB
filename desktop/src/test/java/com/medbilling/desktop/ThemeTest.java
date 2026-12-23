@@ -3,6 +3,8 @@ package com.medbilling.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.medbilling.core.money.Money;
+import java.io.IOException;
+import javafx.css.CssParser;
 import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.layout.VBox;
@@ -27,6 +29,13 @@ class ThemeTest extends ApplicationTest {
         Theme.apply(scene, false);
         stage.setScene(scene);
         stage.show();
+    }
+
+    @Test
+    void theStylesheetReadsWithoutErrors() throws IOException {   // a rule cut short silently drops all after it
+        CssParser.errorsProperty().clear();
+        new CssParser().parse(Theme.class.getResource("app.css"));
+        assertThat(CssParser.errorsProperty()).extracting(Object::toString).isEmpty();
     }
 
     @Test
