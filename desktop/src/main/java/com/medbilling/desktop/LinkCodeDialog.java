@@ -24,12 +24,19 @@ public final class LinkCodeDialog {
     }
 
     public static Optional<Product> show(Window owner, String code, ProductSearch search) {
+        return pick(owner, "New barcode", "Code " + code + " is new. Which medicine is it? It will be recognised "
+                + "from now on.", "Link code", "", null, search);
+    }
+
+    /** Asks for one medicine by name search; {@code picture} (may be null) is shown above the search. */
+    public static Optional<Product> pick(Window owner, String title, String introText, String okText,
+            String startWith, Node picture, ProductSearch search) {
         Dialog<Product> dialog = new Dialog<>();
         dialog.initOwner(owner);
-        dialog.setTitle("New barcode");
+        dialog.setTitle(title);
         dialog.setHeaderText(null);
 
-        Label intro = new Label("Code " + code + " is new. Which medicine is it? It will be recognised from now on.");
+        Label intro = new Label(introText);
         intro.setWrapText(true);
         TextField query = new TextField();
         query.setId("linkSearch");
@@ -66,11 +73,14 @@ public final class LinkCodeDialog {
             }
         });
 
-        dialog.getDialogPane().setContent(new VBox(10, intro, query, results));
+        query.setText(startWith == null ? "" : startWith);
+        VBox content = picture == null ? new VBox(10, intro, query, results) : new VBox(10, picture, intro, query,
+                results);
+        dialog.getDialogPane().setContent(content);
         dialog.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         Node ok = dialog.getDialogPane().lookupButton(ButtonType.OK);
         ok.setId("linkOk");
-        ((Button) ok).setText("Link code");
+        ((Button) ok).setText(okText);
         ok.disableProperty().bind(results.getSelectionModel().selectedItemProperty().isNull());
         dialog.setResultConverter(button -> button == ButtonType.OK
                 ? results.getSelectionModel().getSelectedItem() : null);

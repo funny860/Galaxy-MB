@@ -1,0 +1,405 @@
+package com.medbilling.desktop;
+
+import com.medbilling.core.catalog.Product;
+import com.medbilling.core.vision.CodeDebounce;
+import com.medbilling.core.vision.FrameDecoder;
+import com.medbilling.core.vision.PackMatcher;
+import com.medbilling.core.vision.PackPhotoRepository;
+import com.medbilling.core.vision.PackSuggestion;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import javafx.application.Platform;
+import javafx.geometry.Pos;
+import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContentDisplay;
+import javafx.scene.control.Dialog;
+import javafx.scene.control.Label;
+import javafx.scene.control.Tooltip;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
+import org.kordamp.ikonli.feather.Feather;
+
+/**
+ * The live camera beside the scan box. Codes it reads go to the bill exactly like scans, each pack once while it is
+ * in view. "What is this?" suggests items from photos of packs the shop has taught; nothing is added until the
+ * pharmacist taps one. "Teach this pack" keeps the picture for an item picked by search.
+ */
+final class CameraPanel extends HBox {
+    static final String READY = "Hold the barcode or QR code up to the camera. Each pack is added once.";
+    private static final int PREVIEW_WIDTH = 480;
+
+    private final Services services;
+    private final PackPhotoRepository photos;
+    private final PackMatcher matcher;
+    private final FrameDecoder decoder = new FrameDecoder();
+    private final CodeDebounce debounce;
+    private final Consumer<String> onCode;
+    private final Consumer<Product> onPick;
+    private final Supplier<String> currentItem;
+
+    private final ImageView preview = new ImageView();
+    private final Label message = new Label();
+    private final Button identifyButton = new Button("What is this?");
+    private final Button teachButton = new Button("Teach this pack");
+    private final Button closeButton = new Button();
+
+    private final AtomicInteger generation = new AtomicInteger();
+    private final AtomicReference<PreviewFrame> nextPreview = new AtomicReference<>();
+    private final AtomicBoolean previewPending = new AtomicBoolean();
+    private volatile BufferedImage latest;
+    private Thread worker;
+    private WritableImage canvas;
+
+    CameraPanel(Services services, Consumer<String> onCode, Consumer<Product> onPick, Supplier<String> currentItem,
+            Runnable onClose) {
+        this.services = services;
+        this.photos = new PackPhotoRepository(services.db(), services.clock());
+        this.matcher = new PackMatcher(photos);
+        this.debounce = new CodeDebounce(services.clock());
+        this.onCode = onCode;
+        this.onPick = onPick;
+        this.currentItem = currentItem;
+        setId("cameraPanel");
+        getStyleClass().addAll("sheet", "camera-panel");
+
+        preview.setPreserveRatio(true);
+        StackPane previewBox = new StackPane(preview);
+        previewBox.getStyleClass().add("camera-preview");
+        previewBox.setMinSize(StackPane.USE_PREF_SIZE, StackPane.USE_PREF_SIZE);
+        preview.fitWidthProperty().bind(previewBox.widthProperty());
+        preview.fitHeightProperty().bind(previewBox.heightProperty());
+
+        message.setId("cameraMessage");
+        message.getStyleClass().add("camera-message");
+        message.setWrapText(true);
+        message.setMaxWidth(Double.MAX_VALUE);
+        HBox.setHgrow(message, Priority.ALWAYS);
+        closeButton.setId("cameraCloseButton");
+        closeButton.setGraphic(Icons.of(Feather.X));
+        closeButton.getStyleClass().add("icon-button");
+        closeButton.setAccessibleText("Close camera");
+        closeButton.setTooltip(new Tooltip("Close camera"));
+        closeButton.setOnAction(e -> onClose.run());
+        HBox top = new HBox(8, message, closeButton);
+        top.setAlignment(Pos.TOP_LEFT);
+
+        identifyButton.setId("cameraIdentifyButton");
+        identifyButton.setGraphic(Icons.of(Feather.SEARCH));
+        identifyButton.setOnAction(e -> identify());
+        teachButton.setId("cameraTeachButton");
+        teachButton.setGraphic(Icons.of(Feather.CAMERA));
+        teachButton.setOnAction(e -> teach());
+        for (Button b : List.of(identifyButton, teachButton, closeButton)) {
+            b.setMinWidth(Button.USE_PREF_SIZE);
+        }
+        HBox actions = new HBox(8, identifyButton, teachButton);
+        actions.setAlignment(Pos.CENTER_LEFT);
+        VBox side = new VBox(10, top, actions);
+        HBox.setHgrow(side, Priority.ALWAYS);
+        getChildren().addAll(previewBox, side);
+    }
+
+    /** Opens the camera on its own thread and starts reading; a camera that does not open is reported here. */
+    void start(CameraSource camera) {
+        int gen = generation.incrementAndGet();
+        Thread previous = worker;
+        latest = null;
+        debounce.reset();
+        preview.setImage(null);
+        canvas = null;
+        say("Starting the camera\u2026", null);
+        setReady(false);
+        worker = new Thread(() -> {
+            if (previous != null) {
+                try {
+                    previous.join(3000);     // let the last run give the camera back first
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            run(camera, gen);
+        }, "medbilling-camera");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    /** Stops reading and gives the camera back. */
+    void stop() {
+        generation.incrementAndGet();
+        latest = null;
+        setReady(false);
+    }
+
+    private boolean current(int gen) {
+        return generation.get() == gen;
+    }
+
+    private void run(CameraSource camera, int gen) {
+        try {
+            camera.open();
+        } catch (Exception | LinkageError e) {
+            String why = e.getMessage() == null || e.getMessage().isBlank() ? "The camera did not open." : e.getMessage();
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    say(why + " Billing works as usual with the scanner or by typing.", "error");
+                }
+            });
+            return;
+        }
+        try {
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    say(READY, null);
+                }
+            });
+            int misses = 0;
+            while (current(gen)) {
+                BufferedImage frame = camera.grab();
+                if (frame == null) {
+                    if (++misses == 100) {
+                        Platform.runLater(() -> {
+                            if (current(gen)) {
+                                say("The camera stopped sending pictures. Close the camera and open it again.",
+                                        "error");
+                            }
+                        });
+                    }
+                    Thread.sleep(30);
+                    continue;
+                }
+                misses = 0;
+                latest = frame;
+                showFrame(frame, gen);
+                for (String code : debounce.accept(decoder.decode(frame))) {
+                    Platform.runLater(() -> {
+                        if (current(gen)) {
+                            onCode.accept(code);
+                        }
+                    });
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    say("The camera stopped: " + e.getMessage() + ". Close the camera and open it again.", "error");
+                }
+            });
+        } finally {
+            camera.close();
+        }
+    }
+
+    // ---------------------------------------------------------------- preview
+
+    private record PreviewFrame(int gen, int width, int height, int[] pixels) {
+    }
+
+    /** Hands a small copy of the frame to the screen; frames that come faster than it draws are skipped. */
+    private void showFrame(BufferedImage frame, int gen) {
+        int w = Math.min(PREVIEW_WIDTH, frame.getWidth());
+        int h = Math.max(1, frame.getHeight() * w / frame.getWidth());
+        BufferedImage small = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = small.createGraphics();
+        g.drawImage(frame, 0, 0, w, h, null);
+        g.dispose();
+        nextPreview.set(new PreviewFrame(gen, w, h, ((DataBufferInt) small.getRaster().getDataBuffer()).getData()));
+        if (previewPending.compareAndSet(false, true)) {
+            Platform.runLater(this::paintPreview);
+        }
+    }
+
+    private void paintPreview() {
+        previewPending.set(false);
+        PreviewFrame f = nextPreview.getAndSet(null);
+        if (f == null || !current(f.gen())) {
+            return;
+        }
+        if (canvas == null || canvas.getWidth() != f.width() || canvas.getHeight() != f.height()) {
+            canvas = new WritableImage(f.width(), f.height());
+            preview.setImage(canvas);
+        }
+        canvas.getPixelWriter().setPixels(0, 0, f.width(), f.height(), PixelFormat.getIntArgbInstance(), f.pixels(),
+                0, f.width());
+        setReady(true);
+    }
+
+    private void setReady(boolean ready) {
+        identifyButton.setDisable(!ready);
+        teachButton.setDisable(!ready);
+    }
+
+    // ---------------------------------------------------------------- recognising and teaching
+
+    private void identify() {
+        BufferedImage frame = latest;
+        if (frame == null) {
+            say("No picture yet. Hold the pack up to the camera and try again.", "error");
+            return;
+        }
+        say("Looking at the pack\u2026", null);
+        identifyButton.setDisable(true);
+        services.background().execute(() -> {
+            List<PackSuggestion> found;
+            String problem = null;
+            try {
+                found = matcher.match(frame);
+            } catch (RuntimeException e) {
+                found = List.of();
+                problem = e.getMessage();
+            }
+            List<PackSuggestion> result = found;
+            String why = problem;
+            Platform.runLater(() -> showSuggestions(result, why));
+        });
+    }
+
+    private void showSuggestions(List<PackSuggestion> found, String problem) {
+        identifyButton.setDisable(latest == null);
+        if (problem != null) {
+            say(problem, "error");
+            return;
+        }
+        if (found.isEmpty()) {
+            say("No taught pack looks like this. Scan its code or type its name; then tap Teach this pack so it "
+                    + "is suggested next time.", "error");
+            return;
+        }
+        say(READY, null);
+        pickSuggestion(found).ifPresent(onPick);
+    }
+
+    /** Shows up to three items with how well each matched; empty unless the pharmacist taps one. */
+    private Optional<Product> pickSuggestion(List<PackSuggestion> found) {
+        Dialog<Product> dialog = new Dialog<>();
+        if (getScene() != null) {
+            dialog.initOwner(getScene().getWindow());
+        }
+        dialog.setTitle("What is this?");
+        dialog.setHeaderText(null);
+        Label intro = new Label("This pack looks like one of these. Check the pack, then tap the right medicine to "
+                + "add one pack.");
+        intro.setWrapText(true);
+        VBox choices = new VBox(8, intro);
+        for (PackSuggestion s : found) {
+            Optional<Product> product = services.products().findById(s.productId());
+            if (product.isEmpty()) {
+                continue;
+            }
+            Product p = product.get();
+            Label name = new Label(p.name());
+            name.getStyleClass().add("item-name");
+            Label detail = new Label(detail(p));
+            detail.getStyleClass().add("muted");
+            Label strength = new Label(strength(s.strength()));
+            strength.getStyleClass().addAll("match-strength", "match-" + s.strength().name().toLowerCase());
+            VBox text = new VBox(2, name, detail);
+            HBox.setHgrow(text, Priority.ALWAYS);
+            HBox face = new HBox(12, text, strength);
+            face.setAlignment(Pos.CENTER_LEFT);
+            face.getStyleClass().add("pack-suggestion-face");
+            strength.setMinWidth(Label.USE_PREF_SIZE);
+            Button choose = new Button();
+            choose.getStyleClass().add("pack-suggestion");
+            choose.setGraphic(face);
+            choose.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+            choose.setMaxWidth(Double.MAX_VALUE);
+            choose.setAccessibleText(p.name() + ", " + strength(s.strength()));
+            choose.setOnAction(e -> {
+                dialog.setResult(p);
+                dialog.close();
+            });
+            choices.getChildren().add(choose);
+        }
+        ButtonType none = new ButtonType("None of these", ButtonBar.ButtonData.CANCEL_CLOSE);
+        dialog.getDialogPane().getButtonTypes().add(none);
+        dialog.getDialogPane().setContent(choices);
+        dialog.setResultConverter(button -> null);
+        Theme.styleLike(dialog.getDialogPane(), this);
+        dialog.getDialogPane().getStyleClass().add("pack-suggestions");
+        return dialog.showAndWait();
+    }
+
+    private void teach() {
+        BufferedImage frame = latest;
+        if (frame == null) {
+            say("No picture yet. Hold the pack up to the camera and try again.", "error");
+            return;
+        }
+        ImageView photo = new ImageView(fxImage(frame));
+        photo.setPreserveRatio(true);
+        StackPane photoBox = new StackPane(photo);
+        photoBox.getStyleClass().add("teach-photo");
+        photo.fitWidthProperty().bind(photoBox.widthProperty());
+        photo.fitHeightProperty().bind(photoBox.heightProperty());
+        Optional<Product> chosen = LinkCodeDialog.pick(getScene() == null ? null : getScene().getWindow(),
+                "Teach this pack", "Which medicine is this pack? This photo is used to suggest it when the pack is "
+                        + "shown to the camera again.", "Save photo", currentItem.get(), photoBox,
+                services.search());
+        if (chosen.isEmpty()) {
+            return;
+        }
+        try {
+            photos.save(chosen.get().id(), frame);
+            say("Photo saved for " + chosen.get().name() + ". It is suggested when this pack is shown again.", "ok");
+        } catch (RuntimeException e) {
+            say("The photo was not saved: " + e.getMessage(), "error");
+        }
+    }
+
+    // ---------------------------------------------------------------- small helpers
+
+    private void say(String text, String style) {
+        message.setText(text);
+        message.getStyleClass().removeAll("message", "ok", "error");
+        if (style != null) {
+            message.getStyleClass().addAll("message", style);
+        }
+    }
+
+    private static String strength(PackSuggestion.Strength s) {
+        return switch (s) {
+            case STRONG -> "Strong match";
+            case FAIR -> "Fair match";
+            case WEAK -> "Weak match";
+        };
+    }
+
+    private static String detail(Product p) {
+        String pack = p.packSize() == 1 ? "" : "pack of " + p.packSize();
+        if (p.genericName().isBlank()) {
+            return pack;
+        }
+        return pack.isEmpty() ? p.genericName() : p.genericName() + ", " + pack;
+    }
+
+    private static WritableImage fxImage(BufferedImage frame) {
+        int w = Math.min(PREVIEW_WIDTH, frame.getWidth());
+        int h = Math.max(1, frame.getHeight() * w / frame.getWidth());
+        BufferedImage small = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = small.createGraphics();
+        g.drawImage(frame, 0, 0, w, h, null);
+        g.dispose();
+        WritableImage image = new WritableImage(w, h);
+        image.getPixelWriter().setPixels(0, 0, w, h, PixelFormat.getIntArgbInstance(),
+                ((DataBufferInt) small.getRaster().getDataBuffer()).getData(), 0, w);
+        return image;
+    }
+}

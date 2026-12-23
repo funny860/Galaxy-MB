@@ -4,6 +4,7 @@ import com.medbilling.core.print.PrinterOutput;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
+import com.medbilling.core.vision.CameraSetting;
 import java.net.InetSocketAddress;
 import java.util.List;
 import javafx.geometry.Pos;
@@ -36,6 +37,7 @@ public final class SettingsPane extends BorderPane {
     private final ComboBox<String> labelPrinter = new ComboBox<>();
     private final TextField draftExpiryMinutes = field("draftExpiryMinutes");
     private final CheckBox largeText = new CheckBox("Large text (for a screen across the counter)");
+    private final ComboBox<String> cameraChoice = new ComboBox<>();
     private final Button saveSettingsButton = new Button("Save settings");
     private final Label settingsMessage = new Label();
     private final boolean joined;
@@ -93,6 +95,7 @@ public final class SettingsPane extends BorderPane {
                         row("Label printer for stickers", labelPrinter)),
                 billing,
                 group("Display", null, largeText));
+        others.getChildren().add(cameraGroup());
         GridPane columns = new GridPane();
         columns.setHgap(16);
         for (int i = 0; i < 2; i++) {
@@ -168,12 +171,31 @@ public final class SettingsPane extends BorderPane {
 
     private void saveDisplay(SettingsRepository settings) {
         settings.setLargeText(largeText.isSelected());
+        saveCamera(settings);
         if (getScene() != null) {
             Theme.apply(getScene(), largeText.isSelected());
         }
         settingsMessage.setText("Settings saved");
         settingsMessage.getStyleClass().removeAll("message", "ok", "error");
         settingsMessage.getStyleClass().addAll("message", "ok");
+    }
+
+    /** Which camera Billing uses on this counter, or none. */
+    private VBox cameraGroup() {
+        cameraChoice.setId("cameraChoice");
+        cameraChoice.getItems().add("No camera");
+        for (int i = 1; i <= CameraSetting.CAMERAS; i++) {
+            cameraChoice.getItems().add("Camera " + i);
+        }
+        cameraChoice.setValue(cameraChoice.getItems().get(CameraSetting.get(services.settings()) + 1));
+        cameraChoice.setMaxWidth(Double.MAX_VALUE);
+        return group("Camera", "Reads codes and recognises packs in Billing.",
+                row("Camera on this counter (camera 1 is the built-in or first plugged in)", cameraChoice));
+    }
+
+    private void saveCamera(SettingsRepository settings) {
+        int i = cameraChoice.getItems().indexOf(cameraChoice.getValue());
+        CameraSetting.set(settings, i <= 0 ? CameraSetting.NONE : i - 1);
     }
 
     private void error(String text) {

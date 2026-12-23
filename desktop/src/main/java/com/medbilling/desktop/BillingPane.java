@@ -14,6 +14,7 @@ import com.medbilling.core.settings.ShopProfile;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.Expiry;
 import com.medbilling.core.stock.Quantity;
+import com.medbilling.core.vision.CameraSetting;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -21,6 +22,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.IntFunction;
 import javafx.animation.Animation;
 import javafx.animation.KeyFrame;
 import javafx.animation.Timeline;
@@ -95,6 +97,10 @@ public final class BillingPane extends BorderPane implements LineActions {
     private final MoneyLabel totalLabel = new MoneyLabel();
     private final Button saveButton = keyedButton("Save and print", Feather.PRINTER, "F10");
     private final Button saveNoPrintButton = new Button("Save without printing");
+    private final Button cameraButton = iconButton(Feather.CAMERA, "Camera");
+    private IntFunction<CameraSource> cameras = OpenCvCamera::new;
+    private CameraPanel cameraPanel;
+    private boolean cameraCodeOpen;
 
     public BillingPane(Services services) {
         this.services = services;
@@ -173,6 +179,7 @@ public final class BillingPane extends BorderPane implements LineActions {
         StackPane.setAlignment(barcode, Pos.CENTER_LEFT);
         StackPane.setMargin(barcode, new Insets(0, 0, 0, 14));
         StackPane scanBox = new StackPane(scanField, barcode);
+        setUpCameraButton(scanBox, barcode);
         HBox.setHgrow(scanBox, Priority.ALWAYS);
 
         qtyMinus.setId("qtyMinus");
@@ -982,6 +989,96 @@ public final class BillingPane extends BorderPane implements LineActions {
 
     private String messageClass() {
         return messageLabel.getStyleClass().contains("error") ? "error" : "ok";
+    }
+
+    // ---------------------------------------------------------------- camera
+
+    /** Where camera pictures come from, by camera number from 0; tests give a fake. */
+    void setCameras(IntFunction<CameraSource> cameras) {
+        this.cameras = cameras;
+    }
+
+    /** The camera button sits in the scan box where the barcode sign is, so the scan box keeps its width. */
+    private void setUpCameraButton(StackPane scanBox, Node barcode) {
+        cameraButton.setId("cameraButton");
+        cameraButton.getStyleClass().add("scan-camera");
+        StackPane.setAlignment(cameraButton, Pos.CENTER_LEFT);
+        scanBox.getChildren().add(cameraButton);
+        barcode.visibleProperty().bind(cameraButton.visibleProperty().not());
+        cameraButton.setTooltip(new Tooltip("Camera: read codes and recognise packs"));
+        cameraButton.setOnAction(e -> toggleCamera());
+        showCameraButton();
+        sceneProperty().addListener((obs, old, scene) -> {
+            if (scene == null) {
+                closeCamera();                  // leaving Billing gives the camera back
+            } else {
+                showCameraButton();
+            }
+        });
+    }
+
+    /** The camera button shows only on a counter with a camera chosen in Settings. */
+    private void showCameraButton() {
+        boolean chosen = CameraSetting.get(services.settings()) != CameraSetting.NONE;
+        cameraButton.setVisible(chosen);
+        cameraButton.setManaged(chosen);
+        if (!chosen) {
+            closeCamera();
+        }
+    }
+
+    private void toggleCamera() {
+        if (cameraPanel != null && cameraPanel.getParent() != null) {
+            closeCamera();
+            return;
+        }
+        if (cameraPanel == null) {
+            cameraPanel = new CameraPanel(services, this::scanFromCamera, this::addSuggested, this::currentItemName,
+                    this::closeCamera);
+        }
+        VBox left = (VBox) scanBar.getParent();
+        left.getChildren().add(left.getChildren().indexOf(scanBar) + 1, cameraPanel);
+        cameraButton.getStyleClass().add("camera-on");
+        cameraPanel.start(cameras.apply(CameraSetting.get(services.settings())));
+        scanField.requestFocus();
+    }
+
+    private void closeCamera() {
+        if (cameraPanel == null || cameraPanel.getParent() == null) {
+            return;
+        }
+        cameraPanel.stop();
+        ((VBox) cameraPanel.getParent()).getChildren().remove(cameraPanel);
+        cameraButton.getStyleClass().remove("camera-on");
+        scanField.requestFocus();
+    }
+
+    /** A code the camera read: handled exactly like a code scanned into the scan box. */
+    private void scanFromCamera(String code) {
+        if (cameraCodeOpen) {
+            return;                             // the pharmacist is answering about an earlier code
+        }
+        cameraCodeOpen = true;
+        try {
+            if (!handleHit(services.scanner().resolve(code), code)) {
+                error("The camera read a code that is not a medicine's code. Scan the pack's barcode, or type its "
+                        + "name.");
+            }
+        } catch (RuntimeException e) {
+            error(e.getMessage());
+        } finally {
+            cameraCodeOpen = false;
+        }
+    }
+
+    /** A pack the pharmacist picked from the camera's suggestions: one pack, earliest expiry first. */
+    private void addSuggested(Product p) {
+        change(() -> draft.addProduct(p, p.packSize()));
+    }
+
+    private String currentItemName() {
+        int i = selectedLine();
+        return i >= 0 && i < draft.lines().size() ? draft.lines().get(i).productName() : "";
     }
 
     // ---------------------------------------------------------------- small builders
