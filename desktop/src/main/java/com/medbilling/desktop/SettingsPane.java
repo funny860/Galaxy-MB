@@ -196,6 +196,11 @@ public final class SettingsPane extends BorderPane {
         VBox box = group("Staff", null, staffNote, staffList, form, staffMessage);
         box.setId("staffGroup");
         showStaff();
+        box.sceneProperty().addListener((o, old, scene) -> {      // shown again: staff may have come by sync
+            if (scene != null) {
+                showStaff();
+            }
+        });
         return box;
     }
 

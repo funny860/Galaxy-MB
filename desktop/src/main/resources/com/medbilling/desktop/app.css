@@ -161,6 +161,12 @@
     -fx-min-height: 4.5em;
 }
 
+/* A rail short of height (large text, Lock, a long status) drops the key captions and gets shorter buttons. */
+.rail.compact .rail-button {
+    -fx-min-height: 3.25em;
+    -fx-padding: 0.375em 0.25em;
+}
+
 .rail-button:hover {
     -fx-background-color: -mb-foil;
 }
@@ -1034,6 +1040,7 @@
     -fx-text-fill: -mb-muted;
     -fx-wrap-text: true;
     -fx-text-alignment: center;
+    -fx-alignment: center;
 }
 
 .lock-screen {

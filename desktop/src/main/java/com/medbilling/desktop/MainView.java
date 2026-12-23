@@ -1,9 +1,11 @@
 package com.medbilling.desktop;
 
 import com.medbilling.core.staff.Session;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import javafx.application.Platform;
@@ -28,7 +30,19 @@ import org.kordamp.ikonli.feather.Feather;
 
 /** The window: a rail of screens on the left, the current screen in the middle. */
 public final class MainView extends BorderPane {
-    private final VBox rail = new VBox();
+    private static final double FACE_GAP = 4;
+
+    private final List<Label> keyCaps = new ArrayList<>();
+    private final Node logo = logo();
+    private double fullButtons;
+    private double fullAtFont = -1;
+    private final VBox rail = new VBox() {
+        @Override
+        protected void layoutChildren() {
+            fitRail();
+            super.layoutChildren();
+        }
+    };
     private final VBox buttons = new VBox();
     private final Label statusLabel = new Label();
     private final ToggleGroup group = new ToggleGroup();
@@ -51,9 +65,10 @@ public final class MainView extends BorderPane {
         statusLabel.setId("statusLabel");
         statusLabel.getStyleClass().add("muted");
         statusLabel.setWrapText(true);
+        statusLabel.setMinHeight(Region.USE_PREF_SIZE);              // the status is never cut: the rest makes room
         Region spacer = new Region();
         VBox.setVgrow(spacer, Priority.ALWAYS);
-        rail.getChildren().addAll(logo(), buttons, spacer, statusLabel);
+        rail.getChildren().addAll(logo, buttons, spacer, statusLabel);
         setLeft(rail);
 
         group.selectedToggleProperty().addListener((obs, old, now) -> {
@@ -81,7 +96,8 @@ public final class MainView extends BorderPane {
         name.getStyleClass().add("rail-label");
         Label keyCap = new Label(key.getName());
         keyCap.getStyleClass().add("key");
-        VBox face = new VBox(4, Icons.of(icon), name, keyCap);
+        keyCaps.add(keyCap);
+        VBox face = new VBox(FACE_GAP, Icons.of(icon), name, keyCap);
         face.setAlignment(Pos.CENTER);
 
         ToggleButton button = new ToggleButton(label);
@@ -149,6 +165,7 @@ public final class MainView extends BorderPane {
         lockButton.setGraphic(face);
         lockButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
         lockButton.setMaxWidth(Double.MAX_VALUE);
+        lockButton.setMaxHeight(Region.USE_PREF_SIZE);
         lockButton.setOnAction(e -> lock());
         rail.getChildren().add(rail.getChildren().indexOf(statusLabel), lockButton);
         s.onChange(() -> {
@@ -159,6 +176,61 @@ public final class MainView extends BorderPane {
             }
         });
         refreshAccess();
+    }
+
+    /**
+     * In large text, with Lock on the rail and a long status, the rail can run out of height. It then turns compact:
+     * the logo and the key captions under the screens go and the buttons get shorter, so the status is never cut;
+     * the keys still work. Whether the full rail fits is judged from its full button height, measured while it was last full at
+     * this text size, so it doesn't flip back and forth.
+     */
+    private void fitRail() {
+        boolean compact = rail.getStyleClass().contains("compact");
+        double font = statusLabel.getFont().getSize();
+        if (compact && font != fullAtFont) {
+            setCompact(false);                                     // the text size changed: measure the full rail again
+            return;
+        }
+        if (!compact) {
+            fullButtons = fitted(buttons, -1);
+            fullAtFont = font;
+        }
+        double width = rail.getWidth() - rail.snappedLeftInset() - rail.snappedRightInset();
+        double needed = rail.snappedTopInset() + rail.snappedBottomInset() + fullButtons;
+        int shown = 1;
+        for (Node n : rail.getChildren()) {
+            if (n != buttons && (n.isManaged() || n == logo)) {
+                needed += fitted(n, width);
+                shown++;
+            }
+        }
+        needed += rail.getSpacing() * (shown - 1);
+        boolean fits = needed <= rail.getHeight() + 0.5;
+        if (fits == compact) {
+            setCompact(!fits);
+        }
+    }
+
+    private List<Node> keyCapsAndLogo() {
+        List<Node> all = new ArrayList<>(keyCaps);
+        all.add(logo);
+        return all;
+    }
+
+    private static double fitted(Node n, double width) {
+        return Math.max(n.minHeight(width), Math.min(n.prefHeight(width), n.maxHeight(width)));
+    }
+
+    private void setCompact(boolean compact) {
+        if (compact) {
+            rail.getStyleClass().add("compact");
+        } else {
+            rail.getStyleClass().remove("compact");
+        }
+        for (Node n : keyCapsAndLogo()) {
+            n.setManaged(!compact);
+            n.setVisible(!compact);
+        }
     }
 
     /** Signs whoever is at the counter out and asks who is next. */

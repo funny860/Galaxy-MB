@@ -3,10 +3,13 @@ package com.medbilling.desktop;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.medbilling.core.TestData;
+import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.staff.Staff;
 import com.medbilling.core.staff.StaffRole;
+import com.medbilling.core.sync.SyncStatus;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import javafx.scene.Node;
@@ -125,13 +128,54 @@ class LockScreenTest extends ApplicationTest {
     }
 
     @Test
+    void theRailShowsTheWholeStatusWithLargeTextAndLogins() {
+        services.session().add("Asha Lakshmi Narayanan", "2580", StaffRole.OWNER);   // signed in on adding
+        open();
+        interact(() -> {
+            stage.setHeight(stage.getHeight() - 70);       // a maximised window under Windows' title bar and taskbar
+            Theme.apply(stage.getScene(), true);
+            view.setStatus(StatusText.of(CounterRole.JOINED, 2, 0,         // the longest status a counter shows
+                    new SyncStatus(false, LocalDateTime.of(2026, 12, 16, 21, 12), 3, StatusText.NOT_REACHABLE),
+                    null, TestData.TODAY));
+        });
+        assertThat(showing("#lockButton")).isTrue();
+        assertThat(cutIn("#rail")).isEmpty();
+        Node status = lookup("#statusLabel").query();                      // and not pushed off the bottom
+        assertThat(status.localToScene(status.getBoundsInLocal()).getMaxY())
+                .isLessThanOrEqualTo(stage.getScene().getHeight());
+        assertThat(lookup("#billingNav").queryAs(javafx.scene.layout.Region.class).getHeight())
+                .isGreaterThanOrEqualTo(2.75 * 20);                       // still a comfortable touch target
+        interact(() -> {
+            Theme.apply(stage.getScene(), false);
+            stage.setHeight(stage.getHeight() + 70);
+            view.setStatus("Backed up today at 9:12 am");
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        assertThat(showing("#billingNav .key")).isTrue();                   // room again: the keys come back
+        assertThat(cutIn("#rail")).isEmpty();
+    }
+
+    @Test
+    void settingsListsStaffAddedElsewhere() {    // e.g. on another counter: they arrive by sync
+        services.session().add("Asha", "2580", StaffRole.OWNER);
+        open();
+        clickOn("#settingsNav");
+        services.session().add("Ravi", "1111", StaffRole.STAFF);
+        clickOn("#billingNav");
+        clickOn("#settingsNav");
+        assertThat(lookup("#staffList .staff-name").queryAll()).extracting(n -> ((Labeled) n).getText())
+                .containsExactly("Asha", "Ravi");
+    }
+
+    @Test
     void lockScreenFitsWithLargeText() {
         for (String name : List.of("Asha Lakshmi Narayanan", "Ravi", "Mohan", "Sita", "Abdul Rahman", "Priya")) {
             services.session().add(name, "2580", name.equals("Ravi") ? StaffRole.OWNER : StaffRole.STAFF);
         }
         services.session().lock();
-        interact(() -> Theme.apply(stage.getScene(), true));
         open();
+        interact(() -> Theme.apply(stage.getScene(), true));            // after open(): it builds a new window
+        assertThat(stage.getScene().getRoot().getStyleClass()).contains("large-text");
         clickOn("Asha Lakshmi Narayanan");
         assertThat(cutIn("#lockScreen")).isEmpty();
         Node signIn = lookup("#pinKey0").query();
