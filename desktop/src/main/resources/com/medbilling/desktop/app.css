@@ -754,3 +754,46 @@
     -fx-text-fill: -mb-green-dark;
     -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
 }
+
+/* Bills: Bills or Day end */
+.segmented .toggle-button {
+    -fx-background-radius: 0;
+}
+
+.segmented .toggle-button:first-child {
+    -fx-background-radius: 0.5em 0 0 0.5em;
+}
+
+.segmented .toggle-button:last-child {
+    -fx-background-radius: 0 0.5em 0.5em 0;
+}
+
+.segmented .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.day-end-scroll, .day-end-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.day-end {
+    -fx-hgap: 1.5em;
+    -fx-vgap: 0.375em;
+    -fx-padding: 0 0.5em 0.5em 0;
+}
+
+.day-end-heading {
+    -fx-padding: 0.75em 0 0 0;
+}
+
+.day-end .muted {
+    -fx-padding: 0.75em 0 0 0;
+    -fx-font-size: 0.8125em;
+}
+
+.day-end-total {
+    -fx-font-size: 1.5em;
+}
