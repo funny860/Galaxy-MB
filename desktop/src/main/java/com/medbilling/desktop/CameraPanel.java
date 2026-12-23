@@ -35,12 +35,15 @@ import javafx.scene.layout.VBox;
 import org.kordamp.ikonli.feather.Feather;
 
 /**
- * The live camera beside the scan box. Codes it reads go to the bill exactly like scans, each pack once while it is
- * in view. "What is this?" suggests items from photos of packs the shop has taught; nothing is added until the
+ * The live camera beside the scan box. The codes it reads on a pack go to the bill like one scan, each pack once
+ * while it is in view; a code that is not a medicine's code, such as a web link in a QR code, is not used.
+ * "What is this?" suggests items from photos of packs the shop has taught; nothing is added until the
  * pharmacist taps one. "Teach this pack" keeps the picture for an item picked by search.
  */
 final class CameraPanel extends HBox {
     static final String READY = "Hold the barcode or QR code up to the camera. Each pack is added once.";
+    static final String NOT_A_PACK_CODE = "That code is not a medicine's barcode, so nothing was added. Show the "
+            + "pack's barcode, or type its name.";
     private static final int PREVIEW_WIDTH = 480;
 
     private final Services services;
@@ -48,7 +51,7 @@ final class CameraPanel extends HBox {
     private final PackMatcher matcher;
     private final FrameDecoder decoder = new FrameDecoder();
     private final CodeDebounce debounce;
-    private final Consumer<String> onCode;
+    private final Consumer<List<String>> onPack;
     private final Consumer<Product> onPick;
     private final Supplier<String> currentItem;
 
@@ -64,14 +67,23 @@ final class CameraPanel extends HBox {
     private volatile BufferedImage latest;
     private Thread worker;
     private WritableImage canvas;
+    /** When the camera last read a medicine's code, and only other codes; used on the camera's thread only. */
+    private Long packCodeAt;
+    private Long otherCodesAt;
+    /** The message is a note about what the camera read, shown until the next pack comes into view. */
+    private boolean noting;
 
-    CameraPanel(Services services, Consumer<String> onCode, Consumer<Product> onPick, Supplier<String> currentItem,
-            Runnable onClose) {
+    /**
+     * {@code onPack} gets the codes read on one pack, to be billed once; {@code onPick} the item the pharmacist
+     * tapped among the suggestions.
+     */
+    CameraPanel(Services services, Consumer<List<String>> onPack, Consumer<Product> onPick,
+            Supplier<String> currentItem, Runnable onClose) {
         this.services = services;
         this.photos = new PackPhotoRepository(services.db(), services.clock());
         this.matcher = new PackMatcher(photos);
         this.debounce = new CodeDebounce(services.clock());
-        this.onCode = onCode;
+        this.onPack = onPack;
         this.onPick = onPick;
         this.currentItem = currentItem;
         setId("cameraPanel");
@@ -120,6 +132,8 @@ final class CameraPanel extends HBox {
         Thread previous = worker;
         latest = null;
         debounce.reset();
+        packCodeAt = null;
+        otherCodesAt = null;
         preview.setImage(null);
         canvas = null;
         say("Starting the camera\u2026", null);
@@ -186,13 +200,7 @@ final class CameraPanel extends HBox {
                 misses = 0;
                 latest = frame;
                 showFrame(frame, gen);
-                for (String code : debounce.accept(decoder.decode(frame))) {
-                    Platform.runLater(() -> {
-                        if (current(gen)) {
-                            onCode.accept(code);
-                        }
-                    });
-                }
+                read(decoder.decode(frame), gen);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -204,6 +212,44 @@ final class CameraPanel extends HBox {
             });
         } finally {
             camera.close();
+        }
+    }
+
+    /**
+     * Sends a pack that has just come into view to the bill. Says once when only codes that are not a medicine's are
+     * in view, unless a medicine's code was read moments ago (its barcode can drop out of focus while its QR code
+     * is still read).
+     */
+    private void read(List<String> codes, int gen) {
+        long now = services.clock().millis();
+        boolean packCodeRead = codes.stream().anyMatch(CodeDebounce::isPackCode);
+        if (packCodeRead) {
+            packCodeAt = now;
+        }
+        List<String> pack = debounce.accept(codes);
+        if (!pack.isEmpty()) {
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    if (noting) {
+                        say(READY, null);
+                    }
+                    onPack.accept(pack);
+                }
+            });
+            return;
+        }
+        if (codes.isEmpty() || packCodeRead) {
+            return;
+        }
+        boolean newlyInView = otherCodesAt == null || now - otherCodesAt > CodeDebounce.AWAY_MILLIS;
+        boolean packLately = packCodeAt != null && now - packCodeAt <= CodeDebounce.AWAY_MILLIS;
+        otherCodesAt = now;
+        if (newlyInView && !packLately) {
+            Platform.runLater(() -> {
+                if (current(gen)) {
+                    note(NOT_A_PACK_CODE, null);
+                }
+            });
         }
     }
 
@@ -366,7 +412,14 @@ final class CameraPanel extends HBox {
 
     // ---------------------------------------------------------------- small helpers
 
+    /** Says something about the pack just read, beside the picture, until the next pack comes into view. */
+    void note(String text, String style) {
+        say(text, style);
+        noting = true;
+    }
+
     private void say(String text, String style) {
+        noting = false;
         message.setText(text);
         message.getStyleClass().removeAll("message", "ok", "error");
         if (style != null) {
