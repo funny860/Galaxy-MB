@@ -194,6 +194,16 @@ class BillingPaneTest extends ApplicationTest {
     }
 
     @Test
+    void theHintShowsOnlyWhileTheBillIsEmpty() {
+        assertThat(lookup("#emptyHint").query().isVisible()).isTrue();
+        clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
+        assertThat(lookup("#emptyHint").query().isVisible()).isFalse();   // the rows and the scan box say it
+        assertThat(lookup("#emptyHint").query().isManaged()).isFalse();   // the bill takes its room
+        clickOn(lookup(".line-remove").queryButton());
+        assertThat(lookup("#emptyHint").query().isVisible()).isTrue();
+    }
+
+    @Test
     void quantityDiscountAndDeleteKeys() {
         clickOn("#scanField").write("MB0000001").type(KeyCode.ENTER);
         type(KeyCode.F4);
@@ -387,6 +397,17 @@ class BillingPaneTest extends ApplicationTest {
         Node save = lookup("#saveNoPrintButton").query();
         assertThat(save.localToScene(save.getBoundsInLocal()).getMaxY())
                 .isLessThanOrEqualTo(stage.getScene().getHeight());
+    }
+
+    @Test
+    void medicineNamesAreWholeOnTheSeededBill() {
+        interact(() -> stage.setWidth(1254));   // beside the rail on a 1366 x 768 screen
+        clickOn("#phoneField").type(KeyCode.ENTER);
+        write("dolo").type(KeyCode.ENTER).write("2").type(KeyCode.ENTER);
+        write("cefix").type(KeyCode.ENTER).type(KeyCode.ENTER);
+        write("cofrex").type(KeyCode.ENTER).type(KeyCode.ENTER);
+        assertThat(lines()).hasSize(3);
+        assertThat(ScreenChecks.cutIn(List.of(lookup("#lines").query()))).isEmpty();
     }
 
     @Test
