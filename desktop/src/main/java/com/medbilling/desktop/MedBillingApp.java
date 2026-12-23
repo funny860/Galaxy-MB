@@ -4,6 +4,7 @@ import com.medbilling.core.db.Backups;
 import com.medbilling.core.db.Database;
 import com.medbilling.core.print.DevicePrintGateway;
 import com.medbilling.core.print.PrintGateway;
+import com.medbilling.core.staff.StaffRepository;
 import com.medbilling.core.sync.CounterInfo;
 import com.medbilling.core.sync.SyncClient;
 import com.medbilling.core.sync.SyncServer;
@@ -72,6 +73,7 @@ public final class MedBillingApp extends Application implements CounterControl {
         clock = Clock.systemDefaultZone();
         db = Database.open(dataDir.resolve("medbilling.db"));
         backUp();
+        resetStaffIfAsked(getParameters().getRaw(), db, clock);
         background = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "medbilling-background");
             t.setDaemon(true);
@@ -238,6 +240,19 @@ public final class MedBillingApp extends Application implements CounterControl {
         }
     }
 
+    /**
+     * With {@code --reset-staff}, removes all staff so logins are off again, for a shop locked out of its counters.
+     * The removal is synced like any other change. Anyone who can start the app this way can already read the data.
+     */
+    static boolean resetStaffIfAsked(List<String> args, Database db, Clock clock) {
+        if (!args.contains("--reset-staff")) {
+            return false;
+        }
+        int removed = new StaffRepository(db, clock).removeAll();
+        System.out.println("Removed " + removed + " staff. Logins are off until an owner is added in Settings.");
+        return true;
+    }
+
     /** The main window's screens. */
     static MainView buildMainView(Services services, CounterControl counters, InetSocketAddress findAt) {
         MainView view = new MainView();
@@ -247,6 +262,8 @@ public final class MedBillingApp extends Application implements CounterControl {
         view.addScreen("items", "Items", Feather.LIST, KeyCode.F7, new ItemsPane(services));
         view.addScreen("settings", "Settings", Feather.SLIDERS, KeyCode.F9,
                 new SettingsPane(services, counters, findAt));
+        view.setOwnerOnly("settings");
+        view.useSession(services.session());
         return view;
     }
 

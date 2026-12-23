@@ -1,0 +1,164 @@
+package com.medbilling.core.report;
+
+import static com.medbilling.core.TestData.CLOCK;
+import static com.medbilling.core.TestData.COFREX;
+import static com.medbilling.core.TestData.DOLO;
+import static com.medbilling.core.TestData.TODAY;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.medbilling.core.TestData;
+import com.medbilling.core.billing.Bill;
+import com.medbilling.core.billing.BillDraft;
+import com.medbilling.core.billing.BillService;
+import com.medbilling.core.billing.GstSlab;
+import com.medbilling.core.billing.PaymentMode;
+import com.medbilling.core.catalog.Product;
+import com.medbilling.core.customer.CustomerRepository;
+import com.medbilling.core.db.Database;
+import com.medbilling.core.money.Money;
+import com.medbilling.core.settings.CounterRole;
+import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.settings.ShopProfile;
+import com.medbilling.core.stock.BatchRepository;
+import java.io.StringWriter;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class DayEndTest {
+    private static final ShopProfile SHOP = new ShopProfile("SAI MEDICALS", "", "", "", "", "", 32, "");
+
+    private final Database db = TestData.seededDb();
+    private final BatchRepository batches = new BatchRepository(db, CLOCK);
+    private final SettingsRepository settings = new SettingsRepository(db, CLOCK);
+    private final BillService bills = new BillService(db, batches, new CustomerRepository(db, CLOCK), CLOCK);
+    private final Bill a;
+    private final Bill b;
+    private final Bill c;
+    private final Bill cancelled;
+    private final Bill fromCounter2;
+
+    DayEndTest() {
+        a = sell(DOLO, 20, PaymentMode.CASH, "Asha");
+        b = sell(COFREX, 1, PaymentMode.UPI, "Ravi");
+        c = sell(DOLO, 10, PaymentMode.UPI, "Asha");
+        cancelled = sell(COFREX, 1, PaymentMode.CARD, "Ravi");
+        bills.cancel(cancelled.billNo());
+        settings.setCounter(2, CounterRole.JOINED);
+        fromCounter2 = sell(COFREX, 2, PaymentMode.CASH, "");
+        settings.setCounter(1, CounterRole.MAIN);
+    }
+
+    @AfterEach
+    void close() {
+        db.close();
+    }
+
+    private Bill sell(Product p, int units, PaymentMode mode, String by) {
+        BillDraft d = new BillDraft(batches, CLOCK);
+        d.addProduct(p, units);
+        d.setPaymentMode(mode);
+        return bills.finalizeBill(d, by);
+    }
+
+    private static Money payable(Bill... of) {
+        return Stream.of(of).map(x -> x.totals().payable()).reduce(Money.ZERO, Money::plus);
+    }
+
+    private DayEnd today() {
+        return DayEnd.of(TODAY, bills.billsOn(TODAY));
+    }
+
+    @Test
+    void totalsByModeCounterAndStaffLeaveCancelledBillsOut() {
+        DayEnd day = today();
+        assertThat(day.bills()).isEqualTo(4);
+        assertThat(day.collected()).isEqualTo(payable(a, b, c, fromCounter2));
+        assertThat(day.byMode()).containsExactly(
+                new DayEnd.Row("Cash", 2, payable(a, fromCounter2)),
+                new DayEnd.Row("UPI", 2, payable(b, c)),
+                new DayEnd.Row("Card", 0, Money.ZERO));
+        assertThat(day.byCounter()).containsExactly(
+                new DayEnd.Row("Main counter", 3, payable(a, b, c)),
+                new DayEnd.Row("Counter 2", 1, payable(fromCounter2)));
+        assertThat(day.byStaff()).containsExactly(
+                new DayEnd.Row("Asha", 2, payable(a, c)),
+                new DayEnd.Row("Ravi", 1, payable(b)),
+                new DayEnd.Row("Not signed in", 1, payable(fromCounter2)));
+        assertThat(day.cancelled()).containsExactly(new DayEnd.Row(cancelled.billNo(), 1, payable(cancelled)));
+        assertThat(day.cancelledAmount()).isEqualTo(payable(cancelled));
+    }
+
+    @Test
+    void gstBySlabAndDiscountAddUpTheSavedBills() {
+        DayEnd day = today();
+        List<Bill> kept = List.of(a, b, c, fromCounter2);
+        Money doloTaxable = Money.ZERO;
+        Money syrupTaxable = Money.ZERO;
+        Money syrupGst = Money.ZERO;
+        Money discount = Money.ZERO;
+        for (Bill bill : kept) {
+            discount = discount.plus(bill.totals().discount());
+            for (GstSlab s : bill.totals().gstSlabs()) {
+                if (s.gstBasisPoints() == 500) {
+                    doloTaxable = doloTaxable.plus(s.taxable());
+                } else {
+                    syrupTaxable = syrupTaxable.plus(s.taxable());
+                    syrupGst = syrupGst.plus(s.cgst()).plus(s.sgst());
+                }
+            }
+        }
+        assertThat(day.gst()).extracting(GstSlab::gstBasisPoints).containsExactly(500, 1800);
+        assertThat(day.gst().get(0).taxable()).isEqualTo(doloTaxable);
+        assertThat(day.gst().get(1).taxable()).isEqualTo(syrupTaxable);
+        assertThat(day.gst().get(1).cgst().plus(day.gst().get(1).sgst())).isEqualTo(syrupGst);
+        assertThat(day.discount()).isEqualTo(discount).isNotEqualTo(Money.ZERO);
+        assertThat(day.gross().minus(day.discount()).plus(day.roundOff())).isEqualTo(day.collected());
+    }
+
+    @Test
+    void aDayWithNoBillsStillListsEveryPaymentMode() {
+        DayEnd day = DayEnd.of(TODAY.minusDays(1), bills.billsOn(TODAY.minusDays(1)));
+        assertThat(day.bills()).isZero();
+        assertThat(day.collected()).isEqualTo(Money.ZERO);
+        assertThat(day.byMode()).extracting(DayEnd.Row::name).containsExactly("Cash", "UPI", "Card");
+        assertThat(day.byStaff()).isEmpty();
+        assertThat(day.cancelled()).isEmpty();
+    }
+
+    @Test
+    void printsToTheReceiptWidth() {
+        List<String> out = DayEndPrint.format(today(), SHOP);
+        assertThat(out).allMatch(l -> l.length() <= 32).allMatch(l -> !l.endsWith(" "));
+        assertThat(out).startsWith("          SAI MEDICALS", "         Day end report", "Day: 17-12-2026");
+        assertThat(out).contains(
+                lr("Bills saved", "4"),
+                lr("Collected Rs.", payable(a, b, c, fromCounter2).toPlainString()),
+                "By payment", lr("Cash (2)", payable(a, fromCounter2).toPlainString()), lr("Card (0)", "0.00"),
+                "By counter", lr("Counter 2 (1)", payable(fromCounter2).toPlainString()),
+                "By staff", lr("Asha (2)", payable(a, c).toPlainString()),
+                "Cancelled, not in the totals", lr(cancelled.billNo(), payable(cancelled).toPlainString()));
+        assertThat(out).anyMatch(l -> l.startsWith("GST 18% Tx "));
+    }
+
+    @Test
+    void csvStartsWithAByteOrderMarkForExcel() throws Exception {
+        StringWriter out = new StringWriter();
+        DayEndCsv.write(today(), out);
+        String csv = out.toString();
+        assertThat(csv).startsWith("\uFEFFSection,Name,Bills,Amount (\u20B9),Taxable value (\u20B9),CGST (\u20B9),"
+                + "SGST (\u20B9)\r\n");
+        assertThat(csv).contains("Day,17-12-2026,,,,,\r\n",
+                "Total,Collected,4," + payable(a, b, c, fromCounter2).toPlainString() + ",,,\r\n",
+                "Payment,UPI,2," + payable(b, c).toPlainString() + ",,,\r\n",
+                "Staff,Not signed in,1," + payable(fromCounter2).toPlainString() + ",,,\r\n",
+                "Cancelled," + cancelled.billNo() + ",1," + payable(cancelled).toPlainString() + ",,,\r\n",
+                "Total,\"Cancelled, not in the totals\",1," + payable(cancelled).toPlainString() + ",,,\r\n");
+        assertThat(csv).containsPattern("GST,18%,,[0-9.]+,[0-9.]+,[0-9.]+,[0-9.]+\r\n");
+    }
+
+    private static String lr(String left, String right) {
+        return left + " ".repeat(32 - left.length() - right.length()) + right;
+    }
+}

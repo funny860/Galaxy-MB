@@ -11,6 +11,8 @@ import com.medbilling.core.register.ScheduleRegister;
 import com.medbilling.core.scan.ScanResolver;
 import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.staff.Session;
+import com.medbilling.core.staff.StaffRepository;
 import com.medbilling.core.stock.BatchRepository;
 import com.medbilling.core.stockin.StockInService;
 import com.medbilling.core.sync.ChangeApplier;
@@ -23,7 +25,7 @@ public record Services(Database db, Clock clock, ProductRepository products, Bar
         BatchRepository batches, CustomerRepository customers, ProductSearch search, ScanResolver scanner,
         StockInService stockIn, BillService bills, DraftBook drafts, ScheduleRegister register,
         SettingsRepository settings, PrintGateway printing, Executor background, ChangeLog changes,
-        ChangeApplier applier) {
+        ChangeApplier applier, Session session) {
 
     public static Services create(Database db, Clock clock, PrintGateway printing, Executor background) {
         ProductRepository products = new ProductRepository(db, clock);
@@ -35,6 +37,6 @@ public record Services(Database db, Clock clock, ProductRepository products, Bar
                 new ScanResolver(barcodes, batches), new StockInService(db, products, batches, search, clock),
                 new BillService(db, batches, customers, clock), new DraftBook(db, products, batches, clock),
                 new ScheduleRegister(db), new SettingsRepository(db, clock), printing, background, new ChangeLog(db),
-                new ChangeApplier(db, search));
+                new ChangeApplier(db, search), new Session(new StaffRepository(db, clock)));
     }
 }

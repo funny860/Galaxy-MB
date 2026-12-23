@@ -65,6 +65,10 @@ public final class ReceiptFormatter {
             out.add(lr("Round off", totals.roundOff().toPlainString(), w));
         }
         out.add(lr("TOTAL Rs.", totals.payable().toPlainString(), w));
+        out.add(cut("Paid by " + bill.paymentMode().label(), w));
+        if (!bill.billedBy().isBlank()) {
+            out.add(cut("Billed by " + bill.billedBy(), w));
+        }
         out.add(dashes);
         for (GstSlab slab : totals.gstSlabs()) {
             out.add(cut("GST " + Percent.format(slab.gstBasisPoints()) + "% Tx " + slab.taxable().toPlainString()
@@ -80,12 +84,12 @@ public final class ReceiptFormatter {
         }
     }
 
-    static String center(String s, int w) {
+    public static String center(String s, int w) {
         String text = cut(s.strip(), w);
         return " ".repeat((w - text.length()) / 2) + text;
     }
 
-    static String lr(String left, String right, int w) {
+    public static String lr(String left, String right, int w) {
         String l = cut(left, Math.max(0, w - right.length() - 1));
         return l + " ".repeat(Math.max(1, w - l.length() - right.length())) + right;
     }

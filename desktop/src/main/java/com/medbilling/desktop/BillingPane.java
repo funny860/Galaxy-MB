@@ -5,6 +5,7 @@ import com.medbilling.core.billing.BillDraft;
 import com.medbilling.core.billing.BillLine;
 import com.medbilling.core.billing.BillTotals;
 import com.medbilling.core.billing.GstSlab;
+import com.medbilling.core.billing.PaymentMode;
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.customer.Phone;
 import com.medbilling.core.money.Money;
@@ -44,6 +45,7 @@ import javafx.scene.control.Separator;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -101,6 +103,7 @@ public final class BillingPane extends BorderPane implements LineActions {
     private IntFunction<CameraSource> cameras = OpenCvCamera::new;
     private CameraPanel cameraPanel;
     private boolean cameraCodeOpen;
+    private final ToggleGroup payGroup = new ToggleGroup();
 
     public BillingPane(Services services) {
         this.services = services;
@@ -343,9 +346,45 @@ public final class BillingPane extends BorderPane implements LineActions {
         whoScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
         whoScroll.setMinHeight(0);
         VBox.setVgrow(whoScroll, Priority.ALWAYS);
-        VBox sheet = new VBox(10, whoScroll, totals, due, saveButton, saveNoPrintButton);
+        VBox sheet = new VBox(10, whoScroll, totals, due, buildPaymentBar(), saveButton, saveNoPrintButton);
         sheet.getStyleClass().addAll("sheet", "customer-sheet");
         return sheet;
+    }
+
+    /** Cash, UPI or Card, chosen beside Save; one is always chosen, and a new bill starts on Cash. */
+    private HBox buildPaymentBar() {
+        Label paidBy = new Label("Paid by");
+        paidBy.getStyleClass().addAll("muted", "field-label");
+        paidBy.setMinWidth(Region.USE_PREF_SIZE);
+        HBox bar = new HBox(6, paidBy);
+        bar.getStyleClass().add("pay-mode");
+        bar.setAlignment(Pos.CENTER_LEFT);
+        for (PaymentMode mode : PaymentMode.values()) {
+            ToggleButton b = new ToggleButton(mode.label());
+            b.setId("pay" + mode.label().charAt(0) + mode.label().substring(1).toLowerCase(Locale.ENGLISH));
+            b.setUserData(mode);
+            b.setToggleGroup(payGroup);
+            b.setAccessibleText("Paid by " + mode.label());
+            b.setMaxWidth(Double.MAX_VALUE);
+            b.setMinWidth(Region.USE_PREF_SIZE);
+            HBox.setHgrow(b, Priority.ALWAYS);
+            bar.getChildren().add(b);
+        }
+        payGroup.selectedToggleProperty().addListener((obs, old, now) -> {
+            if (now == null) {
+                if (old != null) {
+                    old.setSelected(true);                     // tapping the chosen mode keeps it
+                }
+            } else if (draft != null && draft.paymentMode() != now.getUserData()) {
+                draft.setPaymentMode((PaymentMode) now.getUserData());
+            }
+        });
+        return bar;
+    }
+
+    private void showPaymentMode(PaymentMode mode) {
+        payGroup.getToggles().stream().filter(t -> t.getUserData() == mode).findFirst()
+                .ifPresent(t -> t.setSelected(true));
     }
 
     // ---------------------------------------------------------------- open bills
@@ -353,6 +392,7 @@ public final class BillingPane extends BorderPane implements LineActions {
     private void show(BillDraft d) {
         draft = d;
         pending = null;
+        showPaymentMode(d.paymentMode());
         qtyField.setText("1");
         phoneField.setText(d.customerPhone());
         nameField.setText(d.customerName());
@@ -898,7 +938,7 @@ public final class BillingPane extends BorderPane implements LineActions {
             }
             BillDraft saved = draft;
             int index = services.drafts().open().indexOf(saved);
-            Bill bill = services.bills().finalizeBill(saved);
+            Bill bill = services.bills().finalizeBill(saved, services.session().currentName());
             services.drafts().close(saved);
             String done = "Saved bill " + bill.billNo();
             ok(done);

@@ -11,6 +11,8 @@ import com.medbilling.core.db.Database;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -105,6 +107,16 @@ class SyncTest {
         assertThat(c2.log.after(0, 0, 1000)).extracting(Change::id)
                 .doesNotHaveDuplicates()
                 .containsAll(main.log.after(0, 0, 1000).stream().map(Change::id).toList());
+    }
+
+    @Test
+    void staffComeWithTheCopyAndLaterOnesBySync() {
+        main.staff.add("Asha", "2580", StaffRole.OWNER);
+        joinC2();
+        assertThat(c2.staff.all()).extracting(Staff::name).containsExactly("Asha");
+        Staff ravi = main.staff.add("Ravi", "1111", StaffRole.STAFF);
+        client.syncOnce();
+        assertThat(c2.staff.pinMatches(ravi.id(), "1111")).isTrue();
     }
 
     @Test

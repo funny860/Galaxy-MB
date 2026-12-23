@@ -8,7 +8,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.medbilling.core.TestData;
 import com.medbilling.core.billing.Bill;
 import com.medbilling.core.billing.BillDraft;
+import com.medbilling.core.billing.PaymentMode;
+import com.medbilling.core.money.Money;
 import com.medbilling.core.settings.CounterRole;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -99,6 +104,65 @@ class BillsPaneTest extends ApplicationTest {
             pane.refresh();
         });
         assertThat(table.getColumns()).extracting(TableColumnBase::getText).doesNotContain("Counter");
+    }
+
+    @Test
+    void staffCannotCancelABill() {
+        interact(() -> {
+            services.session().add("Asha", "2580", StaffRole.OWNER);
+            Staff ravi = services.session().add("Ravi", "1111", StaffRole.STAFF);
+            services.session().signIn(ravi.id(), "1111");
+            pane.refresh();
+        });
+        interact(() -> lookup("#billsTable").queryTableView().getSelectionModel().select(0));
+        assertThat(lookup("#reprintButton").queryButton().isDisabled()).isFalse();
+        assertThat(lookup("#cancelBillButton").queryButton().isDisabled()).isTrue();
+        assertThat(lookup("#cancelNote").queryLabeled().getText()).isEqualTo("Only an owner can cancel a bill");
+        assertThat(lookup("#cancelNote").query().isVisible()).isTrue();
+    }
+
+    @Test
+    void dayEndShowsTheTakingsAndPrintsThem() {
+        Money collected = services.bills().billsOn(TODAY).get(0).totals().payable();
+        clickOn("#dayEndViewButton");
+        assertThat(lookup("#dayEndCollected").<MoneyLabel>query().getAmount()).isEqualTo(collected);
+        assertThat(lookup("#dayEnd .label").queryAllAs(Label.class)).extracting(Label::getText)
+                .contains("By payment", "Cash", "UPI", "Card", "By staff", "Not signed in", "GST by slab");
+        assertThat(lookup("#billPreview .label").queryAllAs(Label.class)).extracting(Label::getText)
+                .anyMatch(t -> t.contains("Day end report"));
+        clickOn("#printDayEndButton");
+        assertThat(fake.reports).hasSize(1);
+        assertThat(fake.reports.get(0)).anyMatch(l -> l.contains("Day end report"));
+        assertThat(lookup("#billsMessage").queryLabeled().getText()).isEqualTo("Sent the day end to the printer");
+        clickOn("#billsViewButton");
+        assertThat(lookup("#billsTable").query().isVisible()).isTrue();
+    }
+
+    @Test
+    void dayEndSavesAsCsvForExcel(@TempDir Path dir) throws Exception {
+        Path out = dir.resolve("day.csv");
+        clickOn("#dayEndViewButton");
+        interact(() -> pane.exportDayEnd(out));
+        assertThat(Files.readString(out, StandardCharsets.UTF_8)).startsWith("\uFEFFSection,Name,Bills");
+        assertThat(lookup("#billsMessage").queryLabeled().getText()).isEqualTo("Saved the day end to day.csv");
+    }
+
+    @Test
+    void dayEndIsShownWholeInLargeText() {
+        interact(() -> {
+            services.session().add("Asha Lakshmi Narayanan", "2580", StaffRole.OWNER);
+            BillDraft d = new BillDraft(services.batches(), CLOCK);
+            d.addProduct(TestData.COFREX, 1);
+            d.setPaymentMode(PaymentMode.UPI);
+            services.bills().finalizeBill(d, "Asha Lakshmi Narayanan");
+            Theme.apply(pane.getScene(), true);
+            pane.getScene().getWindow().setWidth(1226);   // beside the wider Large text rail on a 1366 x 768 screen
+        });
+        clickOn("#dayEndViewButton");
+        assertThat(cutIn(".bills-pane")).isEmpty();
+        assertThat(lookup("#printDayEndButton").query().localToScene(
+                lookup("#printDayEndButton").query().getBoundsInLocal()).getMaxY())
+                .isLessThanOrEqualTo(pane.getScene().getHeight());
     }
 
     /** Text under the node drawn shorter than it is, as "full -> drawn". */

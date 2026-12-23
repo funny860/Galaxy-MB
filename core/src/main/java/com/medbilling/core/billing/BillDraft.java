@@ -29,6 +29,7 @@ public final class BillDraft {
     private String customerPhone = "";
     private String customerName = "";
     private Prescription prescription = Prescription.NONE;
+    private PaymentMode paymentMode = PaymentMode.CASH;
     private LocalDateTime updatedAt;
     private Runnable onChange = () -> { };
 
@@ -162,6 +163,16 @@ public final class BillDraft {
         return prescription;
     }
 
+    /** How the customer is paying; Cash until chosen. */
+    public PaymentMode paymentMode() {
+        return paymentMode;
+    }
+
+    public void setPaymentMode(PaymentMode mode) {
+        paymentMode = mode == null ? PaymentMode.CASH : mode;
+        changed();
+    }
+
     public List<BillLine> lines() {
         return List.copyOf(lines);
     }
@@ -205,6 +216,7 @@ public final class BillDraft {
         customerPhone = "";
         customerName = "";
         prescription = Prescription.NONE;
+        paymentMode = PaymentMode.CASH;
         changed();
     }
 

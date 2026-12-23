@@ -1,16 +1,27 @@
 package com.medbilling.desktop;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.medbilling.core.TestData;
 import com.medbilling.core.settings.CounterRole;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.control.Labeled;
+import javafx.scene.control.ScrollPane;
+import javafx.scene.text.Text;
 import javafx.scene.Scene;
 import javafx.scene.input.KeyCode;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
 import org.testfx.framework.junit5.ApplicationTest;
+import org.testfx.util.WaitForAsyncUtils;
 
 class SettingsPaneTest extends ApplicationTest {
     private Services services;
@@ -62,6 +73,94 @@ class SettingsPaneTest extends ApplicationTest {
         clickOn("#saveSettingsButton");
         assertThat(services.settings().largeText()).isTrue();
         assertThat(lookup("#largeText").query().getScene().getRoot().getStyleClass()).contains("large-text");
+    }
+
+    @Test
+    void addingTheFirstOwnerTurnsLoginsOnAndSignsThemIn() {
+        reveal("#staffGroup");
+        assertThat(lookup("#staffNote").queryLabeled().getText()).startsWith("Logins are off");
+        clickOn("#staffName").write("Asha");
+        clickOn("#staffPin").write("2580");
+        clickOn("#staffOwner");
+        clickOn("#addStaffButton");
+        assertThat(services.session().loginsOn()).isTrue();
+        assertThat(services.session().currentName()).isEqualTo("Asha");
+        assertThat(lookup("#staffMessage").queryLabeled().getText()).isEqualTo("Added Asha");
+        assertThat(lookup("#staffNote").queryLabeled().getText()).startsWith("Everyone signs in");
+        clickOn("#staffName").write("Ravi");
+        clickOn("#staffPin").write("11");
+        clickOn("#addStaffButton");
+        assertThat(lookup("#staffMessage").queryLabeled().getText()).isEqualTo("Type a PIN of 4 digits");
+        clickOn("#staffPin").push(KeyCode.CONTROL, KeyCode.A).write("1111");
+        clickOn("#addStaffButton");
+        assertThat(services.session().staff().all()).extracting(Staff::name, Staff::role)
+                .containsExactly(tuple("Asha", StaffRole.OWNER), tuple("Ravi", StaffRole.STAFF));
+        assertThat(lookup("#staffList .staff-name").queryAllAs(Labeled.class)).extracting(Labeled::getText)
+                .containsExactly("Asha", "Ravi");
+    }
+
+    @Test
+    void theLastOwnerStaysAndStaffCanBeRemovedOrGetANewPin() {
+        Staff asha = services.session().add("Asha", "2580", StaffRole.OWNER);
+        Staff ravi = services.session().add("Ravi", "1111", StaffRole.STAFF);
+        interact(() -> stage.getScene().setRoot(new SettingsPane(services, control, findAt)));
+        reveal("#staffGroup");
+        clickOn(lookup("#staffList .remove-staff").nth(0).queryButton());
+        clickOn("Remove Asha");
+        assertThat(lookup("#staffMessage").queryLabeled().getText())
+                .isEqualTo("Asha is the only owner. Add another owner first.");
+        reveal("#staffList");
+        clickOn(lookup("#staffList .change-pin").nth(1).queryButton());
+        write("2222");
+        clickOn("Save PIN");
+        assertThat(services.session().staff().pinMatches(ravi.id(), "2222")).isTrue();
+        reveal("#staffList");
+        clickOn(lookup("#staffList .remove-staff").nth(1).queryButton());
+        clickOn("Remove Ravi");
+        assertThat(services.session().staff().all()).containsExactly(asha);
+        assertThat(lookup("#staffList .staff-name").queryAllAs(Labeled.class)).extracting(Labeled::getText)
+                .containsExactly("Asha");
+    }
+
+    @Test
+    void staffGroupIsShownWholeInLargeText() {
+        services.session().add("Asha Lakshmi Narayanan", "2580", StaffRole.OWNER);
+        services.session().add("Ravi", "1111", StaffRole.STAFF);
+        interact(() -> {
+            stage.getScene().setRoot(new SettingsPane(services, control, findAt));
+            Theme.apply(stage.getScene(), true);
+            stage.setWidth(1226);
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+        List<String> cut = new ArrayList<>();
+        interact(() -> walk(lookup("#staffGroup").query(), cut));
+        assertThat(cut).isEmpty();
+    }
+
+    /** Scrolls the settings page so the node's top is in view, as someone would. */
+    private void reveal(String selector) {
+        WaitForAsyncUtils.waitForFxEvents();
+        interact(() -> {
+            ScrollPane scroll = lookup(".settings-scroll").query();
+            Node node = lookup(selector).query();
+            double y = scroll.getContent().sceneToLocal(node.localToScene(node.getBoundsInLocal())).getMinY();
+            double room = scroll.getContent().getBoundsInLocal().getHeight() - scroll.getViewportBounds().getHeight();
+            scroll.setVvalue(room <= 0 ? 0 : Math.min(1, y / room));
+        });
+        WaitForAsyncUtils.waitForFxEvents();
+    }
+
+    private static void walk(Node node, List<String> cut) {
+        if (!node.isVisible()) {
+            return;
+        }
+        if (node instanceof Labeled l && l.getText() != null && !l.getText().isEmpty()
+                && l.lookup(".text") instanceof Text drawn && !drawn.getText().equals(l.getText())) {
+            cut.add(l.getText() + " -> " + drawn.getText());
+        }
+        if (node instanceof Parent parent) {
+            parent.getChildrenUnmodifiable().forEach(child -> walk(child, cut));
+        }
     }
 
     @Test

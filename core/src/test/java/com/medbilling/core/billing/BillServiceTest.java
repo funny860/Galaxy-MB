@@ -72,6 +72,27 @@ class BillServiceTest {
     }
 
     @Test
+    void paymentModeAndWhoBilledAreSavedWithTheBill() {
+        BillDraft d = draft();
+        d.addProduct(DOLO, 10);
+        assertThat(d.paymentMode()).isEqualTo(PaymentMode.CASH);
+        d.setPaymentMode(PaymentMode.UPI);
+        Bill bill = bills.finalizeBill(d, "Asha");
+        assertThat(bill.paymentMode()).isEqualTo(PaymentMode.UPI);
+        assertThat(bill.billedBy()).isEqualTo("Asha");
+        assertThat(bills.findByNumber(bill.billNo())).contains(bill);
+    }
+
+    @Test
+    void billSavedWithoutChoosingIsCashAndNamesNobody() {
+        BillDraft d = draft();
+        d.addProduct(DOLO, 10);
+        Bill bill = bills.finalizeBill(d);
+        assertThat(bills.findByNumber(bill.billNo()).orElseThrow())
+                .extracting(Bill::paymentMode, Bill::billedBy).containsExactly(PaymentMode.CASH, "");
+    }
+
+    @Test
     void emptyBillIsRefused() {
         assertThatThrownBy(() -> bills.finalizeBill(draft())).hasMessage("Bill is empty");
     }

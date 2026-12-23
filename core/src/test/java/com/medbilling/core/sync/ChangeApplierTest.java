@@ -9,8 +9,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.medbilling.core.TestData.MutableClock;
 import com.medbilling.core.billing.Bill;
+import com.medbilling.core.billing.BillDraft;
+import com.medbilling.core.billing.PaymentMode;
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.settings.ShopProfile;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
 import com.medbilling.core.stock.StockException;
 import com.medbilling.core.stockin.InvoiceParser;
 import java.io.StringReader;
@@ -49,6 +53,44 @@ class ChangeApplierTest {
         ship(c2, main);
         assertThat(main.batches.findByShortCode("MB0000001").orElseThrow().unitsInStock()).isEqualTo(100);
         assertThat(main.bills.findByNumber("26-27/C2-000001")).contains(bill);
+    }
+
+    @Test
+    void paymentModeAndWhoBilledTravelWithTheBill() {
+        main.importInvoice("INV-1", DOLO_CSV);
+        ship(main, c2);
+        BillDraft draft = new BillDraft(c2.batches, CLOCK);
+        draft.addProduct(c2.dolo(), 10);
+        draft.setPaymentMode(PaymentMode.CARD);
+        Bill bill = c2.bills.finalizeBill(draft, "Asha");
+        ship(c2, main);
+        assertThat(main.bills.findByNumber(bill.billNo()).orElseThrow())
+                .extracting(Bill::paymentMode, Bill::billedBy).containsExactly(PaymentMode.CARD, "Asha");
+    }
+
+    @Test
+    void staffAndTheirPinsReachEveryCounter() {
+        MutableClock clock = new MutableClock(CLOCK);
+        try (TestShop one = new TestShop(1, clock); TestShop two = new TestShop(2, clock)) {
+            Staff asha = one.staff.add("Asha", "2580", StaffRole.OWNER);
+            Staff ravi = one.staff.add("Ravi", "1111", StaffRole.STAFF);
+            ship(one, two);
+            assertThat(two.staff.all()).extracting(Staff::name).containsExactly("Asha", "Ravi");
+            assertThat(two.staff.ownerExists()).isTrue();
+            assertThat(two.staff.pinMatches(asha.id(), "2580")).isTrue();
+            clock.advance(Duration.ofMinutes(1));
+            two.staff.changePin(ravi.id(), "2222");               // changed on a counter, seen on the main one
+            ship(two, one);
+            assertThat(one.staff.pinMatches(ravi.id(), "2222")).isTrue();
+            clock.advance(Duration.ofMinutes(1));
+            one.staff.remove(ravi.id());
+            ship(one, two);
+            assertThat(two.staff.all()).extracting(Staff::name).containsExactly("Asha");
+            clock.advance(Duration.ofMinutes(1));
+            one.staff.removeAll();
+            ship(one, two);
+            assertThat(two.staff.ownerExists()).isFalse();
+        }
     }
 
     @Test

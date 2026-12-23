@@ -9,7 +9,9 @@ import com.medbilling.core.TestData;
 import com.medbilling.core.TestData.MutableClock;
 import com.medbilling.core.billing.Bill;
 import com.medbilling.core.billing.BillLine;
+import com.medbilling.core.billing.PaymentMode;
 import com.medbilling.core.catalog.Product;
+import com.medbilling.core.staff.StaffRole;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -136,6 +138,37 @@ class BillingPaneTest extends ApplicationTest {
         assertThat(message()).isEqualTo("Saved bill 26-27/000001");
         assertThat(lookup("#messageLabel").query().getStyleClass()).contains("ok");
         assertThat(fake.receipts).isEmpty();
+    }
+
+    @Test
+    void paymentModeIsChosenBesideSaveAndKeptWithTheBill() {
+        assertThat(lookup("#payCash").queryAs(ToggleButton.class).isSelected()).isTrue();
+        clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);
+        clickOn("#payUpi");
+        clickOn("#payUpi");                                    // tapping it again keeps it chosen
+        assertThat(lookup("#payUpi").queryAs(ToggleButton.class).isSelected()).isTrue();
+        clickOn("#saveButton");
+        assertThat(fake.receipts).extracting(Bill::paymentMode).containsExactly(PaymentMode.UPI);
+        assertThat(lookup("#payCash").queryAs(ToggleButton.class).isSelected()).isTrue();   // the next bill
+    }
+
+    @Test
+    void eachOpenBillKeepsItsOwnPaymentMode() {
+        clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);
+        clickOn("#payCard");
+        clickOn("#newBillButton");
+        assertThat(lookup("#payCash").queryAs(ToggleButton.class).isSelected()).isTrue();
+        interact(() -> ((ToggleButton) ((HBox) ((HBox) lookup("#openBills").query()).getChildren().get(0))
+                .getChildren().get(0)).fire());
+        assertThat(lookup("#payCard").queryAs(ToggleButton.class).isSelected()).isTrue();
+    }
+
+    @Test
+    void theBillKeepsWhoMadeIt() {
+        interact(() -> services.session().add("Asha", "2580", StaffRole.OWNER));   // the first owner is signed in
+        clickOn("#scanField").write("MB0000003").type(KeyCode.ENTER);
+        clickOn("#saveNoPrintButton");
+        assertThat(services.bills().billsOn(TestData.TODAY)).extracting(Bill::billedBy).containsExactly("Asha");
     }
 
     @Test

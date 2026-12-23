@@ -5,26 +5,38 @@ import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
 import com.medbilling.core.vision.CameraSetting;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
 import java.net.InetSocketAddress;
 import java.util.List;
+import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.geometry.VPos;
 import javafx.scene.Node;
+import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
+import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import org.kordamp.ikonli.feather.Feather;
 
-/** The shop's details, printers, open-bill time limit, text size and counters. */
+/** The shop's details, printers, open-bill time limit, text size, counters and staff. */
 public final class SettingsPane extends BorderPane {
     private final Services services;
     private final TextField shopName = field("shopName");
@@ -41,6 +53,12 @@ public final class SettingsPane extends BorderPane {
     private final Button saveSettingsButton = new Button("Save settings");
     private final Label settingsMessage = new Label();
     private final boolean joined;
+    private final VBox staffList = new VBox(6);
+    private final Label staffNote = new Label();
+    private final Label staffMessage = new Label();
+    private final TextField staffName = field("staffName");
+    private final PasswordField staffPin = new PasswordField();
+    private final ToggleGroup staffRole = new ToggleGroup();
 
     public SettingsPane(Services services, CounterControl control, InetSocketAddress findAt) {
         this.services = services;
@@ -96,6 +114,7 @@ public final class SettingsPane extends BorderPane {
                 billing,
                 group("Display", null, largeText));
         others.getChildren().add(cameraGroup());
+        others.getChildren().add(buildStaffGroup());
         GridPane columns = new GridPane();
         columns.setHgap(16);
         for (int i = 0; i < 2; i++) {
@@ -122,6 +141,169 @@ public final class SettingsPane extends BorderPane {
         setBottom(bottom);
 
         load();
+    }
+
+    // ---------------------------------------------------------------- staff
+
+    /** Staff and their PINs; adding the first owner turns logins on. */
+    private VBox buildStaffGroup() {
+        staffList.setId("staffList");
+        staffNote.setId("staffNote");
+        staffNote.getStyleClass().add("muted");
+        staffNote.setWrapText(true);
+        staffMessage.setId("staffMessage");
+        staffMessage.setWrapText(true);
+        staffPin.setId("staffPin");
+        staffPin.setPromptText("4 digits");
+        staffPin.setMaxWidth(Double.MAX_VALUE);
+        ToggleButton asStaff = new ToggleButton(StaffRole.STAFF.label());
+        asStaff.setId("staffStaff");
+        asStaff.setUserData(StaffRole.STAFF);
+        ToggleButton asOwner = new ToggleButton(StaffRole.OWNER.label());
+        asOwner.setId("staffOwner");
+        asOwner.setUserData(StaffRole.OWNER);
+        HBox roles = new HBox(0, asStaff, asOwner);
+        roles.getStyleClass().add("segmented");
+        for (ToggleButton b : List.of(asStaff, asOwner)) {
+            b.setToggleGroup(staffRole);
+            b.setMinWidth(Region.USE_PREF_SIZE);
+        }
+        staffRole.selectedToggleProperty().addListener((o, old, now) -> {
+            if (now == null && old != null) {
+                old.setSelected(true);
+            }
+        });
+        asStaff.setSelected(true);
+        Button add = new Button("Add to staff");
+        add.setId("addStaffButton");
+        add.setGraphic(Icons.of(Feather.USER_PLUS));
+        add.setMinWidth(Region.USE_PREF_SIZE);
+        add.setOnAction(e -> addStaff());
+        GridPane form = new GridPane();
+        form.setHgap(10);
+        form.setVgap(4);
+        ColumnConstraints wide = new ColumnConstraints();
+        wide.setHgrow(Priority.ALWAYS);
+        wide.setMinWidth(0);
+        ColumnConstraints narrow = new ColumnConstraints();
+        narrow.setPrefWidth(Region.USE_COMPUTED_SIZE);
+        form.getColumnConstraints().setAll(wide, narrow);
+        form.add(row("Name", staffName), 0, 0);
+        form.add(row("PIN", staffPin), 1, 0);
+        form.add(row("Role", roles), 0, 1);
+        GridPane.setValignment(add, VPos.BOTTOM);
+        form.add(add, 1, 1);
+        VBox box = group("Staff", null, staffNote, staffList, form, staffMessage);
+        box.setId("staffGroup");
+        showStaff();
+        return box;
+    }
+
+    private void showStaff() {
+        boolean on = services.session().loginsOn();
+        staffNote.setText(on
+                ? "Everyone signs in with their name and PIN. Staff can bill, stock in and see bills. Owners can "
+                        + "also change settings and staff, and cancel bills."
+                : "Logins are off. Add an owner to turn them on: then everyone signs in with their name and PIN.");
+        staffList.getChildren().clear();
+        for (Staff s : services.session().staff().all()) {
+            Label name = new Label(s.name());
+            name.getStyleClass().addAll("staff-name", "semibold");
+            name.setWrapText(true);
+            name.setMinWidth(0);
+            HBox.setHgrow(name, Priority.ALWAYS);
+            name.setMaxWidth(Double.MAX_VALUE);
+            Label role = new Label(s.role().label());
+            role.getStyleClass().add("muted");
+            role.setMinWidth(Region.USE_PREF_SIZE);
+            Button pin = new Button("Change PIN");
+            pin.getStyleClass().add("change-pin");
+            pin.setMinWidth(Region.USE_PREF_SIZE);
+            pin.setOnAction(e -> changePin(s));
+            Button remove = new Button();
+            remove.getStyleClass().addAll("remove-staff", "danger", "icon-button");
+            remove.setGraphic(Icons.of(Feather.TRASH_2));
+            remove.setAccessibleText("Remove " + s.name());
+            remove.setTooltip(new Tooltip("Remove " + s.name()));
+            remove.setOnAction(e -> removeStaff(s));
+            HBox line = new HBox(10, name, role, pin, remove);
+            line.setAlignment(Pos.CENTER_LEFT);
+            line.getStyleClass().add("staff-row");
+            staffList.getChildren().add(line);
+        }
+    }
+
+    private void addStaff() {
+        try {
+            Staff added = services.session().add(staffName.getText(), staffPin.getText(),
+                    (StaffRole) staffRole.getSelectedToggle().getUserData());
+            staffName.clear();
+            staffPin.clear();
+            staffRole.getToggles().stream().filter(t -> t.getUserData() == StaffRole.STAFF).findFirst()
+                    .ifPresent(t -> t.setSelected(true));     // most people added are staff
+            staffMessage("Added " + added.name(), "ok");
+        } catch (RuntimeException e) {
+            staffMessage(e.getMessage(), "error");
+        }
+        showStaff();
+    }
+
+    private void changePin(Staff s) {
+        Dialog<String> ask = new Dialog<>();
+        ask.setTitle("Change PIN");
+        ask.setHeaderText(null);
+        PasswordField pin = new PasswordField();
+        pin.setId("newPinField");
+        pin.setPromptText("4 digits");
+        Label label = new Label("New PIN for " + s.name());
+        label.setWrapText(true);
+        ask.getDialogPane().setContent(new VBox(8, label, pin));
+        ButtonType save = new ButtonType("Save PIN", ButtonBar.ButtonData.OK_DONE);
+        ask.getDialogPane().getButtonTypes().setAll(save, new ButtonType("Keep the old PIN",
+                ButtonBar.ButtonData.CANCEL_CLOSE));
+        ask.setResultConverter(b -> b == save ? pin.getText() : null);
+        if (getScene() != null) {
+            ask.initOwner(getScene().getWindow());
+        }
+        Theme.styleLike(ask.getDialogPane(), this);
+        Platform.runLater(pin::requestFocus);
+        ask.showAndWait().ifPresent(typed -> {
+            try {
+                services.session().changePin(s.id(), typed);
+                staffMessage("Changed the PIN for " + s.name(), "ok");
+            } catch (RuntimeException e) {
+                staffMessage(e.getMessage(), "error");
+            }
+        });
+    }
+
+    private void removeStaff(Staff s) {
+        ButtonType remove = new ButtonType("Remove " + s.name(), ButtonBar.ButtonData.OK_DONE);
+        Alert confirm = new Alert(Alert.AlertType.CONFIRMATION, "Take " + s.name()
+                + " off the staff list? Their bills keep their name.", remove,
+                new ButtonType("Keep", ButtonBar.ButtonData.CANCEL_CLOSE));
+        confirm.setHeaderText(null);
+        confirm.setTitle("Remove staff");
+        if (getScene() != null) {
+            confirm.initOwner(getScene().getWindow());
+        }
+        Theme.styleLike(confirm.getDialogPane(), this);
+        if (confirm.showAndWait().orElse(null) != remove) {
+            return;
+        }
+        try {
+            services.session().remove(s.id());
+            staffMessage("Removed " + s.name(), "ok");
+        } catch (RuntimeException e) {
+            staffMessage(e.getMessage(), "error");
+        }
+        showStaff();
+    }
+
+    private void staffMessage(String text, String style) {
+        staffMessage.setText(text);
+        staffMessage.getStyleClass().removeAll("message", "ok", "error");
+        staffMessage.getStyleClass().addAll("message", style);
     }
 
     private void load() {

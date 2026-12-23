@@ -1,12 +1,17 @@
 package com.medbilling.desktop;
 
+import com.medbilling.core.staff.Session;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import javafx.application.Platform;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
+import javafx.scene.control.Button;
 import javafx.scene.control.ContentDisplay;
 import javafx.scene.control.Label;
 import javafx.scene.control.ToggleButton;
@@ -32,6 +37,11 @@ public final class MainView extends BorderPane {
     private final Map<KeyCode, String> keys = new HashMap<>();
     private final EventHandler<KeyEvent> keyFilter = this::onKey;
     private String current;
+    private final Button lockButton = new Button("Lock");
+    private final Label lockName = new Label();
+    private final Set<String> ownerOnly = new HashSet<>();
+    private Session session;
+    private LockScreen lockScreen;
 
     public MainView() {
         rail.setId("rail");
@@ -99,7 +109,9 @@ public final class MainView extends BorderPane {
             throw new IllegalArgumentException("No screen " + id);
         }
         current = id;
-        setCenter(content);
+        if (lockScreen == null) {
+            setCenter(content);
+        }
         ToggleButton button = navButtons.get(id);
         if (!button.isSelected()) {
             button.setSelected(true);
@@ -114,8 +126,98 @@ public final class MainView extends BorderPane {
         statusLabel.setText(text);
     }
 
+    /** Only an owner sees this screen once logins are on. */
+    public void setOwnerOnly(String id) {
+        ownerOnly.add(id);
+        refreshAccess();
+    }
+
+    /**
+     * Logins: a Lock button on the rail once the shop has an owner, the lock screen whenever nobody is signed in,
+     * and owner-only screens hidden from staff.
+     */
+    public void useSession(Session s) {
+        session = s;
+        lockButton.setId("lockButton");
+        lockButton.getStyleClass().addAll("rail-button", "lock-button");
+        Label text = new Label("Lock");
+        text.getStyleClass().add("rail-label");
+        lockName.getStyleClass().add("lock-name");
+        lockName.setMaxWidth(Double.MAX_VALUE);                  // a long name wraps under Lock
+        VBox face = new VBox(2, Icons.of(Feather.LOCK), text, lockName);
+        face.setAlignment(Pos.CENTER);
+        lockButton.setGraphic(face);
+        lockButton.setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+        lockButton.setMaxWidth(Double.MAX_VALUE);
+        lockButton.setOnAction(e -> lock());
+        rail.getChildren().add(rail.getChildren().indexOf(statusLabel), lockButton);
+        s.onChange(() -> {
+            if (Platform.isFxApplicationThread()) {
+                refreshAccess();
+            } else {
+                Platform.runLater(this::refreshAccess);
+            }
+        });
+        refreshAccess();
+    }
+
+    /** Signs whoever is at the counter out and asks who is next. */
+    public void lock() {
+        if (session != null) {
+            session.lock();
+            showLockScreen();
+        }
+    }
+
+    private void showLockScreen() {
+        if (lockScreen != null) {
+            return;
+        }
+        lockScreen = new LockScreen(session, this::unlocked);
+        setLeft(null);
+        setCenter(lockScreen);
+    }
+
+    private void unlocked() {
+        lockScreen = null;
+        setLeft(rail);
+        refreshAccess();
+        show(allowed(current) ? current : screens.keySet().iterator().next());
+    }
+
+    private boolean allowed(String id) {
+        return session == null || !ownerOnly.contains(id) || session.canManage();
+    }
+
+    private void refreshAccess() {
+        if (session == null) {
+            return;
+        }
+        boolean on = session.loginsOn();
+        lockButton.setVisible(on);
+        lockButton.setManaged(on);
+        String name = session.currentName();
+        lockName.setText(name);
+        lockButton.setAccessibleText(name.isEmpty() ? "Lock" : "Lock. " + name + " is signed in.");
+        for (String id : ownerOnly) {
+            ToggleButton b = navButtons.get(id);
+            if (b != null) {
+                b.setVisible(allowed(id));
+                b.setManaged(allowed(id));
+            }
+        }
+        if (on && session.current().isEmpty()) {
+            showLockScreen();
+        } else if (lockScreen == null && current != null && !allowed(current)) {
+            show(screens.keySet().iterator().next());
+        }
+    }
+
     private void onKey(KeyEvent e) {
         String id = keys.get(e.getCode());
+        if (id != null && (lockScreen != null || !allowed(id))) {
+            return;
+        }
         if (id != null && !e.isShortcutDown() && !e.isAltDown()) {
             show(id);
             e.consume();

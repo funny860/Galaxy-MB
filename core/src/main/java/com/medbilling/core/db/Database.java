@@ -19,7 +19,7 @@ import java.util.List;
  */
 public final class Database implements AutoCloseable {
     private static final List<String> MIGRATIONS = List.of("db/V1__init.sql",
-            "db/V3__stock_corrections.sql", "db/V4__pack_photos.sql");
+            "db/V2__payments_and_staff.sql", "db/V3__stock_corrections.sql", "db/V4__pack_photos.sql");
 
     private final Connection connection;
     private int depth;

@@ -44,6 +44,11 @@ public final class BillService {
      * logs it, remembers the customer and removes the stored open bill, all or nothing.
      */
     public Bill finalizeBill(BillDraft draft) {
+        return finalizeBill(draft, "");
+    }
+
+    /** Saves the draft as {@link #finalizeBill(BillDraft)} does, recording who made it ("" for nobody). */
+    public Bill finalizeBill(BillDraft draft, String billedBy) {
         if (draft.isEmpty()) {
             throw new IllegalStateException("Bill is empty");
         }
@@ -75,7 +80,8 @@ public final class BillService {
                     ? customers.nameFor(draft.customerPhone()).orElse("")   // phone typed, name not looked up
                     : draft.customerName();
             Bill bill = new Bill(draft.id(), billNo, createdAt, draft.customerPhone(), name,
-                    draft.prescription(), lines, BillCalculator.calculate(lines), false);
+                    draft.prescription(), lines, BillCalculator.calculate(lines), false, draft.paymentMode(),
+                    billedBy == null ? "" : billedBy.strip());
             insert(c, bill);
             ChangeLog.record(c, createdAt, "bill", bill.id().toString(), bill);
             try (PreparedStatement s = c.prepareStatement("DELETE FROM drafts WHERE id = ?")) {
@@ -139,7 +145,8 @@ public final class BillService {
                                 rs.getString("customer_name"),
                                 new Prescription(rs.getString("patient_name"), rs.getString("patient_address"),
                                         rs.getString("doctor_name"), rs.getString("doctor_address")),
-                                lines, BillCalculator.calculate(lines), rs.getInt("cancelled") == 1));
+                                lines, BillCalculator.calculate(lines), rs.getInt("cancelled") == 1,
+                                PaymentMode.parse(rs.getString("payment_mode")), rs.getString("billed_by")));
                     }
                 }
             }
@@ -170,8 +177,8 @@ public final class BillService {
     public static void insert(Connection c, Bill bill) throws SQLException {
         try (PreparedStatement s = c.prepareStatement("""
                 INSERT INTO bills (id, bill_no, created_at, customer_phone, customer_name, patient_name,
-                  patient_address, doctor_name, doctor_address, payable_paise)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
+                  patient_address, doctor_name, doctor_address, payable_paise, payment_mode, billed_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")) {
             Prescription p = bill.prescription();
             s.setString(1, bill.id().toString());
             s.setString(2, bill.billNo());
@@ -183,6 +190,8 @@ public final class BillService {
             s.setString(8, p.doctorName());
             s.setString(9, p.doctorAddress());
             s.setLong(10, bill.totals().payable().paise());
+            s.setString(11, bill.paymentMode().name());
+            s.setString(12, bill.billedBy());
             s.executeUpdate();
         }
         try (PreparedStatement s = c.prepareStatement("""

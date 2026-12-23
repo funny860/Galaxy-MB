@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.medbilling.core.billing.Bill;
 import com.medbilling.core.billing.BillCalculator;
 import com.medbilling.core.billing.BillLine;
+import com.medbilling.core.billing.PaymentMode;
 import com.medbilling.core.billing.Prescription;
 import com.medbilling.core.money.Money;
 import com.medbilling.core.settings.ShopProfile;
@@ -59,6 +60,17 @@ class ReceiptFormatterTest {
         Bill bill = bill(new Prescription("Ravi Kumar", "", "Dr. Rao", "MG Road"), "9848012345", "Ravi Kumar");
         assertThat(ReceiptFormatter.format(bill, SHOP))
                 .contains("Customer: Ravi Kumar 9848012345", "Patient: Ravi Kumar", "Dr: Dr. Rao");
+    }
+
+    @Test
+    void saysHowItWasPaidAndWhoBilledIt() {
+        Bill b = bill(Prescription.NONE, "", "");
+        List<String> cash = ReceiptFormatter.format(b, SHOP);
+        assertThat(cash.get(cash.indexOf("TOTAL Rs." + " ".repeat(17) + "158.00") + 1)).isEqualTo("Paid by Cash");
+        assertThat(cash).noneMatch(l -> l.startsWith("Billed by"));
+        Bill upi = new Bill(b.id(), b.billNo(), b.createdAt(), b.customerPhone(), b.customerName(), b.prescription(),
+                b.lines(), b.totals(), false, PaymentMode.UPI, "Asha");
+        assertThat(ReceiptFormatter.format(upi, SHOP)).contains("Paid by UPI", "Billed by Asha");
     }
 
     @Test
