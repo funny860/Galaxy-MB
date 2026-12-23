@@ -90,7 +90,7 @@ public final class ItemsPane extends BorderPane {
 
     public ItemsPane(Services services) {
         this.services = services;
-        this.corrections = new StockCorrectionService(services.db(), services.clock());
+        this.corrections = new StockCorrectionService(services.db(), services.clock(), services.session());
         getStyleClass().add("items-pane");
 
         Label title = new Label("Items");
