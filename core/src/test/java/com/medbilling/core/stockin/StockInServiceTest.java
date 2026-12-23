@@ -4,10 +4,12 @@ import static com.medbilling.core.TestData.CLOCK;
 import static com.medbilling.core.TestData.DOLO;
 import static com.medbilling.core.TestData.TODAY;
 import static com.medbilling.core.TestData.batch;
+import static com.medbilling.core.sync.TestShop.ship;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 
+import com.medbilling.core.TestData.MutableClock;
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.catalog.ProductRepository;
 import com.medbilling.core.catalog.Schedule;
@@ -16,7 +18,9 @@ import com.medbilling.core.money.Money;
 import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.BatchRepository;
+import com.medbilling.core.sync.TestShop;
 import java.io.StringReader;
+import java.time.Duration;
 import java.time.YearMonth;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -126,6 +130,61 @@ class StockInServiceTest {
                 Schedule.NONE);
         assertThat(new com.medbilling.core.sync.ChangeLog(db).after(0, 0, 100))
                 .extracting(com.medbilling.core.sync.Change::kind).contains("product");
+    }
+
+    @Test
+    void anItemEditMadeAfterThePreviewStaysWhenTheInvoiceIsImported() {
+        var pv = service.preview("ABC Pharma", "INV-6", TODAY, new ParsedInvoice(List.of(doloAt12()), List.of()));
+        products.edit(new Product(DOLO.id(), DOLO.name(), "Paracetamol IP", "Micro Labs Ltd", DOLO.hsn(),
+                DOLO.gstBasisPoints(), 10, "TAB", Schedule.H1, 1200));
+        service.commit(pv);
+        Product expected = new Product(DOLO.id(), DOLO.name(), "Paracetamol IP", "Micro Labs Ltd", "30049011", 1200,
+                10, "TAB", Schedule.H1, 1200);
+        assertThat(products.findById(DOLO.id()).orElseThrow()).isEqualTo(expected);
+        assertThat(search.search("dolo", 5)).containsExactly(expected);
+    }
+
+    @Test
+    void aDiscountTypedInThePreviewStillAppliesOverAnEditMadeMeanwhile() {
+        var pv = service.preview("ABC Pharma", "INV-7", TODAY, new ParsedInvoice(List.of(doloAt12()), List.of()));
+        pv.replaceProduct(pv.lines().get(0).product().withDefaultDiscount(1500));
+        products.edit(DOLO.withSchedule(Schedule.H1).withDefaultDiscount(500));
+        service.commit(pv);
+        assertThat(products.findById(DOLO.id()).orElseThrow()).extracting(Product::schedule,
+                Product::defaultDiscountBasisPoints, Product::gstBasisPoints, Product::hsn)
+                .containsExactly(Schedule.H1, 1500, 1200, "30049011");
+    }
+
+    @Test
+    void anItemEditFromAnotherCounterStaysOnEveryCounterAfterAnInvoiceImportedOnMain() {
+        MutableClock clock = new MutableClock(CLOCK);
+        try (TestShop main = new TestShop(1, clock); TestShop c2 = new TestShop(2, clock)) {
+            main.importInvoice("INV-1", TestShop.DOLO_CSV);                // Dolo at GST 5%
+            ship(main, c2);
+            clock.advance(Duration.ofMinutes(1));
+            StockInPreview pv = main.stockIn.preview("ABC Pharma", "INV-2", TODAY, InvoiceParser.parseCsv(
+                    new StringReader("Item Name,Pack,Batch No,Exp,Qty,MRP,GST %\n"
+                            + "DOLO 650 TAB,1x10,DL2,09/27,10,30.20,12\n")));
+            clock.advance(Duration.ofMinutes(1));
+            Product d = c2.dolo();
+            c2.products.edit(new Product(d.id(), d.name(), "Paracetamol", d.manufacturer(), d.hsn(),
+                    d.gstBasisPoints(), d.packSize(), d.unit(), Schedule.H1, 1000));
+            ship(c2, main);
+            clock.advance(Duration.ofMinutes(1));
+            main.stockIn.commit(pv);
+            ship(main, c2);
+            ship(c2, main);
+            for (TestShop shop : List.of(main, c2)) {
+                assertThat(shop.dolo()).extracting(Product::schedule, Product::genericName,
+                        Product::defaultDiscountBasisPoints, Product::gstBasisPoints)
+                        .containsExactly(Schedule.H1, "Paracetamol", 1000, 1200);
+            }
+        }
+    }
+
+    private static InvoiceRow doloAt12() {   // stored at GST 5% with HSN 30049099
+        return new InvoiceRow(2, "DOLO 650 TAB", "", 10, "TAB", "DL9", YearMonth.of(2028, 1), 1, 0,
+                Money.ofPaise(3020), Money.ZERO, "30049011", 1200);
     }
 
     private static InvoiceRow row(int n, String name, int pack, String batch, String expiry, int packs, long mrpPaise) {

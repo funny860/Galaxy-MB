@@ -106,14 +106,7 @@ public final class StockInService {
             throw new IllegalStateException("Fix the errors before importing");
         }
         List<PreviewLine> lines = preview.lines();
-        Map<UUID, Product> toSave = new LinkedHashMap<>();
-        for (PreviewLine line : lines) {
-            Product p = line.product();
-            Product before = preview.storedProducts().get(p.id());
-            if (before == null || !before.equals(p)) {
-                toSave.putIfAbsent(p.id(), p);
-            }
-        }
+        List<Product> saved = new ArrayList<>();
         List<UUID> touched = db.inTransaction(c -> {
             UUID purchaseId = UUID.randomUUID();
             LocalDateTime now = Timestamps.now(clock);
@@ -127,7 +120,7 @@ public final class StockInService {
                 s.setString(6, Timestamps.format(now));
                 s.executeUpdate();
             }
-            toSave.values().forEach(products::save);
+            saved.addAll(saveItems(preview));
             List<UUID> ids = new ArrayList<>();
             Map<UUID, PurchaseChange.BatchIn> batchesIn = new LinkedHashMap<>();
             List<PurchaseChange.Line> linesIn = new ArrayList<>();
@@ -161,8 +154,35 @@ public final class StockInService {
                     List.copyOf(batchesIn.values()), linesIn));
             return ids;
         });
-        toSave.values().forEach(search::upsert);
+        saved.forEach(search::upsert);
         return touched.stream().map(id -> batches.findById(id).orElseThrow()).toList();
+    }
+
+    /**
+     * Saves the items the invoice adds or changes and returns them as saved. A new item is saved as the preview
+     * shows it. A known item is read again as it stands now, so an edit made since the preview, on this counter or
+     * another, stays: the invoice gives it only its GST and HSN, and the discount if one was typed in the preview.
+     */
+    private List<Product> saveItems(StockInPreview preview) {
+        Map<UUID, Product> stored = new HashMap<>();
+        Map<UUID, Product> items = new LinkedHashMap<>();
+        for (PreviewLine line : preview.lines()) {
+            Product p = line.product();
+            Product before = preview.storedProducts().get(p.id());
+            if (before == null) {
+                items.putIfAbsent(p.id(), p);
+                continue;
+            }
+            Product current = stored.computeIfAbsent(p.id(), id -> products.findById(id).orElse(before));
+            Product item = items.getOrDefault(p.id(), current).withTax(line.row().hsn(), line.row().gstBasisPoints());
+            if (p.defaultDiscountBasisPoints() != before.defaultDiscountBasisPoints()) {
+                item = item.withDefaultDiscount(p.defaultDiscountBasisPoints());
+            }
+            items.put(p.id(), item);
+        }
+        List<Product> saved = items.values().stream().filter(p -> !p.equals(stored.get(p.id()))).toList();
+        saved.forEach(products::save);
+        return saved;
     }
 
     private Optional<String> alreadyImported(String distributor, String invoiceNo) {
