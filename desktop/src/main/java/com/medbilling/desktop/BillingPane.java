@@ -69,7 +69,6 @@ public final class BillingPane extends BorderPane implements LineActions {
     private static final DateTimeFormatter STARTED = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
     private static final DateTimeFormatter CHIP_DAY = DateTimeFormatter.ofPattern("dd MMM", Locale.ENGLISH);
     private static final String EMPTY_HINT = "Scan a pack, or type a medicine name above";
-    private static final String NEXT_HINT = "Scan the next pack, or type its name above";
 
     private final Services services;
     private BillDraft draft;
@@ -993,7 +992,8 @@ public final class BillingPane extends BorderPane implements LineActions {
         gstTotal.setAmount(gst);
         roundOff.setAmount(t.roundOff());
         totalLabel.setAmount(t.payable());
-        emptyHint.setText(current.isEmpty() ? EMPTY_HINT : NEXT_HINT);
+        emptyHint.setVisible(current.isEmpty());   // once there are lines, they and the scan box say it
+        emptyHint.setManaged(current.isEmpty());
         discountAllButton.setDisable(current.isEmpty());
         prescriptionPanel.showFor(draft);
         refreshHeader();

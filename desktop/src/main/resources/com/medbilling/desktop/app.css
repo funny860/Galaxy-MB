@@ -564,7 +564,7 @@
 /* Columns that must never be cut; Item takes the rest. 0 hides a column. */
 .bill-lines {
     -mb-batch-width: 6.5em;
-    -mb-qty-width: 10.25em;
+    -mb-qty-width: 9.75em;
     -mb-mrp-width: 6em;
     -mb-discount-width: 5em;
     -mb-amount-width: 6.5em;
@@ -574,7 +574,7 @@
 /* Large text leaves no room for MRP beside the rest; it still prints on the bill and shows in search. */
 .large-text .bill-lines {
     -mb-mrp-width: 0;
-    -mb-qty-width: 8.5em;
+    -mb-qty-width: 8.25em;
     -mb-remove-width: 3em;
 }
 
@@ -610,7 +610,7 @@
 
 .bill-lines .line-qty {
     -fx-min-height: 2.75em;
-    -fx-pref-width: 3.5em;
+    -fx-pref-width: 3em;
     -fx-min-width: 3em;
     -fx-padding: 0 0.25em;
 }
@@ -628,8 +628,8 @@
 }
 
 .large-text .bill-lines .line-qty {
-    -fx-pref-width: 2.75em;
-    -fx-min-width: 2.75em;
+    -fx-pref-width: 2.5em;
+    -fx-min-width: 2.5em;
 }
 
 .line-discount {
@@ -1103,4 +1103,14 @@
     -fx-border-style: segments(6, 4);
     -fx-border-radius: 0.25em;
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 3, 0, 0, 0);
+}
+
+/* Billing: empty rows under the bill are plain, with no stripes or grid lines */
+
+.bill-lines .table-row-cell:empty {
+    -fx-background-color: -mb-sheet;
+}
+
+.bill-lines .table-row-cell:empty .table-cell {
+    -fx-border-color: transparent;
 }
