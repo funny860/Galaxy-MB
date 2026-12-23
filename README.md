@@ -42,6 +42,20 @@ two downloads. Java comes inside both, so nothing else needs installing.
 Windows may say "Windows protected your PC" the first time, because the app is not signed yet: choose
 **More info**, then **Run anyway**.
 
+**On a Mac** (Apple Silicon Macs only: M1 or newer): download `MedBilling-mac` from the same place. Java comes
+inside it too.
+
+1. Unzip it and open the `.dmg`.
+2. Drag MedBilling into Applications.
+3. The app is not signed yet, so the first time, Control-click MedBilling in Applications and choose **Open**,
+   then **Open** again. If the Mac still won't open it, open **System Settings**, then **Privacy & Security**,
+   and choose **Open Anyway** next to MedBilling.
+4. The first time you tap the camera button, the Mac asks to let MedBilling use the camera: choose **Allow**.
+   If the camera doesn't start then, tap the camera button again.
+
+Installing a newer build: drag it into Applications again and choose **Replace**. The shop's data in
+`~/Library/Application Support/MedBilling` is kept.
+
 The app opens once per PC. Opening it again says "MedBilling is already open on this PC.", because two copies
 would hand out the same bill numbers.
 
@@ -77,6 +91,7 @@ xvfb-run -a -s "-screen 0 1600x1200x24" mvn -pl desktop -am verify -Dtest=Screen
 ## Where the data lives
 
 - On Windows: `%APPDATA%\MedBilling`
+- On a Mac: `~/Library/Application Support/MedBilling` (in Finder: **Go**, then **Go to Folder**, and type it)
 - Elsewhere: `~/.medbilling`
 - Anywhere you choose: start Java with `-Dmedbilling.home=<folder>`
 
