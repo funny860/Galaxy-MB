@@ -742,3 +742,156 @@
     -fx-padding: 1.25em;
     -fx-background-color: -mb-foil;
 }
+
+/* Items */
+
+.items-pane {
+    -fx-padding: 1em;
+}
+
+.items-pack-width {
+    -mb-length: 5em;
+}
+
+.items-stock-width {
+    -mb-length: 6em;
+}
+
+.items-check-width {
+    -mb-length: 8em;
+}
+
+.batches-exp-width {
+    -mb-length: 4.5em;
+}
+
+.batches-mrp-width {
+    -mb-length: 5.5em;
+}
+
+.batches-stock-width {
+    -mb-length: 6.5em;
+}
+
+.item-detail-sheet {
+    -fx-pref-width: 30em;
+    -fx-min-width: 30em;
+    -fx-max-width: 30em;
+}
+
+/* Large text on a 1366 px screen: a narrower detail, so the list keeps its columns. */
+.large-text .item-detail-sheet {
+    -fx-pref-width: 24em;
+    -fx-min-width: 24em;
+    -fx-max-width: 24em;
+}
+
+.items-detail-scroll, .items-detail-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.item-detail {
+    -fx-padding: 0 0.75em 0 0;
+}
+
+.items-table .table-row-cell, .batches-table .table-row-cell {
+    -fx-cell-size: 2.75em;
+}
+
+.items-table .table-cell, .batches-table .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.5em;
+}
+
+.batches-table {
+    -fx-pref-height: 10em;
+    -fx-min-height: 8em;
+}
+
+.stock-tag {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+}
+
+.batches-table .expired, .batches-table .below-zero {
+    -fx-text-fill: -mb-red;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.code-label {
+    -fx-font-size: 1.0625em;
+}
+
+.correct-stock-dialog {
+    -fx-padding: 1.25em;
+    -fx-background-color: -mb-foil;
+    -fx-pref-width: 34em;
+}
+
+/* Stock in: typing the bill in */
+
+.typed-form {
+    -fx-border-color: -mb-line;
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-padding: 0.75em 1em;
+}
+
+.typed-name {
+    -fx-pref-width: 14em;
+}
+
+.typed-pack {
+    -fx-pref-width: 6em;
+}
+
+.typed-batch {
+    -fx-pref-width: 7em;
+}
+
+.typed-mrp, .typed-rate, .typed-hsn {
+    -fx-pref-width: 6.5em;
+}
+
+/* The preview gives way to the form and the errors, so Import stays on screen. */
+.stock-in-pane .table-view {
+    -fx-min-height: 6em;
+}
+
+.typed-expiry, .typed-qty {
+    -fx-pref-width: 5.5em;
+}
+
+.typed-free, .typed-gst {
+    -fx-pref-width: 4.5em;
+}
+
+/* A chosen filter, mode or reason reads as chosen. */
+.items-filters .toggle-button:selected, .correct-stock-dialog .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.item-detail .combo-box {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+}
+
+.item-detail .combo-box > .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 0 0.75em;
+}
+
+.stock-in-pane .column-header .label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-muted;
+}

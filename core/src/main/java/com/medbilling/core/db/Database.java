@@ -18,7 +18,8 @@ import java.util.List;
  * because the screens and the counter sync thread share it.
  */
 public final class Database implements AutoCloseable {
-    private static final List<String> MIGRATIONS = List.of("db/V1__init.sql");
+    private static final List<String> MIGRATIONS = List.of("db/V1__init.sql",
+            "db/V3__stock_corrections.sql");
 
     private final Connection connection;
     private int depth;
