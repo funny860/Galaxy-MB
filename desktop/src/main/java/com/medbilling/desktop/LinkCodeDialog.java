@@ -20,6 +20,8 @@ import javafx.stage.Window;
 
 /** Asks which medicine a new barcode belongs to, once; the code is recognised from then on. */
 public final class LinkCodeDialog {
+    private static final String BEFORE_TYPING = "Medicines matching what you type show here";
+
     private LinkCodeDialog() {
     }
 
@@ -53,6 +55,11 @@ public final class LinkCodeDialog {
         ListView<Product> results = new ListView<>();
         results.setId("linkResults");
         results.setPrefHeight(240);
+        Label empty = new Label(BEFORE_TYPING);
+        empty.setId("linkResultsEmpty");
+        empty.getStyleClass().addAll("muted", "link-results-empty");
+        empty.setWrapText(true);
+        results.setPlaceholder(empty);
         results.setCellFactory(list -> new ListCell<>() {
             @Override
             protected void updateItem(Product p, boolean empty) {
@@ -62,6 +69,8 @@ public final class LinkCodeDialog {
         });
         query.textProperty().addListener((obs, old, now) -> {
             results.getItems().setAll(now.isBlank() ? List.of() : search.search(now, 20));
+            empty.setText(now.isBlank() ? BEFORE_TYPING : "No medicine matches \"" + now.strip()
+                    + "\". Check the spelling, or add it at Stock in.");
             results.getSelectionModel().clearSelection();
             if (firstFound && !results.getItems().isEmpty()) {
                 results.getSelectionModel().select(0);
