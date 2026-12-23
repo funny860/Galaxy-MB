@@ -186,7 +186,8 @@ Logins are off until the shop adds an owner. In **Settings**, under **Staff**, a
 "Who is at the counter?": tap your name and type your PIN. **Lock** on the left side signs you out.
 
 Staff can bill, stock in and see bills, including Day end. Only owners can open Settings and Items, and cancel
-bills. Staff are shared by every counter.
+bills. Staff are shared by every counter. When an owner is added on one counter, the others that are running
+lock within a few seconds, but a counter in the middle of a bill waits until that bill is saved or discarded.
 
 If every owner has forgotten their PIN, start MedBilling once with `--reset-staff` (for example
 `MedBilling.exe --reset-staff` from a command prompt in its folder). This removes all staff on every counter, so
