@@ -124,6 +124,20 @@ class BillingPhoneTest extends ApplicationTest {
     }
 
     @Test
+    void theSamePhotoSentTwiceAddsTwoPacks() throws Exception {
+        clickOn("#phoneButton");
+        waitUntil(() -> lookup("#phoneAddress").tryQuery().isPresent());
+        BufferedImage photo = onBusyBackground(code(BarcodeFormat.EAN_13, "8901234567890", 360, 140),
+                1200, 900, 300, 300, 3);
+
+        assertThat(reply(send(photo))).isEqualTo("Added DOLO 650 TAB");
+        assertThat(reply(send(photo))).isEqualTo("Added DOLO 650 TAB");
+
+        assertThat(lines()).extracting(BillLine::productName, BillLine::units)
+                .containsExactly(tuple("DOLO 650 TAB", 20));
+    }
+
+    @Test
     void aPhotoWithNoCodeShowsSuggestionsAndAddsNothing() throws Exception {
         new PackPhotoRepository(services.db(), services.clock()).save(DOLO.id(), DOLO_PACK);
         clickOn("#phoneButton");
