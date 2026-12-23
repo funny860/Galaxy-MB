@@ -84,12 +84,12 @@ public final class ReceiptFormatter {
         }
     }
 
-    static String center(String s, int w) {
+    public static String center(String s, int w) {
         String text = cut(s.strip(), w);
         return " ".repeat((w - text.length()) / 2) + text;
     }
 
-    static String lr(String left, String right, int w) {
+    public static String lr(String left, String right, int w) {
         String l = cut(left, Math.max(0, w - right.length() - 1));
         return l + " ".repeat(Math.max(1, w - l.length() - right.length())) + right;
     }
