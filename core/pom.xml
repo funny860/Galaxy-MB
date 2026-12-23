@@ -31,6 +31,10 @@
       <artifactId>javase</artifactId>
     </dependency>
     <dependency>
+      <groupId>org.openpnp</groupId>
+      <artifactId>opencv</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.apache.poi</groupId>
       <artifactId>poi-ooxml</artifactId>
     </dependency>

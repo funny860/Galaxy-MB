@@ -20,7 +20,7 @@ class DatabaseTest {
             assertThat(db.schemaVersion()).isEqualTo(2);
             assertThat(tableNames(db)).contains("products", "barcodes", "batches", "customers", "purchases",
                     "purchase_lines", "bills", "bill_lines", "drafts", "draft_lines", "settings", "sequences",
-                    "changes", "counters");
+                    "changes", "counters", "pack_photos");
         }
     }
 

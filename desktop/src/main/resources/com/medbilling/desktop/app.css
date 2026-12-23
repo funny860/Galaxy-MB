@@ -894,4 +894,84 @@
     -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
     -fx-font-size: 0.8125em;
     -fx-text-fill: -mb-muted;
+/* Camera: live picture beside the scan box, pack suggestions, teaching a pack */
+
+.camera-panel {
+    -fx-spacing: 0.75em;
+    -fx-padding: 0.75em;
+}
+
+.camera-preview, .teach-photo {
+    -fx-pref-width: 15em;
+    -fx-pref-height: 11.25em;
+    -fx-max-width: 15em;
+    -fx-max-height: 11.25em;
+    -fx-background-color: -mb-ink;
+    -fx-background-radius: 0.5em;
+}
+
+/* Large text: the same picture size in pixels, so the bill keeps its lines. */
+.large-text .camera-preview, .large-text .teach-photo {
+    -fx-pref-width: 12em;
+    -fx-pref-height: 9em;
+    -fx-max-width: 12em;
+    -fx-max-height: 9em;
+}
+
+.camera-message {
+    -fx-text-fill: -mb-muted;
+}
+
+.button.scan-camera {
+    -fx-min-width: 2.75em;
+    -fx-pref-width: 2.75em;
+    -fx-min-height: 2.75em;
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+}
+
+.button.scan-camera:hover, .button.scan-camera:focused, .button.scan-camera.camera-on {
+    -fx-background-color: -mb-green-tint;
+    -fx-background-insets: 3;
+    -fx-background-radius: 0.5em;
+}
+
+.button.scan-camera.camera-on .icon {
+    -fx-icon-color: -mb-green-dark;
+}
+
+.pack-suggestions {
+    -fx-pref-width: 34em;
+}
+
+.pack-suggestion {
+    -fx-min-height: 4em;
+    -fx-padding: 0.5em 1em;
+    -fx-alignment: center-left;
+}
+
+.pack-suggestion-face {
+    -fx-pref-width: 30em;
+    -fx-min-width: 30em;
+}
+
+.match-strength {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-padding: 0.125em 0.5em;
+    -fx-background-radius: 0.375em;
+}
+
+.match-strong {
+    -fx-text-fill: -mb-green-dark;
+    -fx-background-color: -mb-green-tint;
+}
+
+.match-fair {
+    -fx-text-fill: -mb-amber;
+    -fx-background-color: -mb-amber-tint;
+}
+
+.match-weak {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
 }
