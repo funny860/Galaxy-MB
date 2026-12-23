@@ -887,12 +887,13 @@
     -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
 }
 
-.item-detail .combo-box {
+/* Every drop-down reads as a field, not as a chosen list row. */
+.combo-box {
     -fx-background-color: -mb-line, -mb-sheet;
     -fx-background-insets: 0, 1;
 }
 
-.item-detail .combo-box > .list-cell {
+.combo-box > .list-cell {
     -fx-background-color: transparent;
     -fx-padding: 0 0.75em;
 }
