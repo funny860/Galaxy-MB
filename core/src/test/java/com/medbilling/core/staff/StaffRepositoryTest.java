@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.medbilling.core.db.Database;
+import com.medbilling.core.db.Timestamps;
 import com.medbilling.core.sync.Change;
 import com.medbilling.core.sync.ChangeLog;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -88,6 +91,30 @@ class StaffRepositoryTest {
         session.remove(mohan.id());
         assertThat(session.current()).isEmpty();
         assertThat(staff.all()).containsExactly(asha);
+    }
+
+    @Test
+    void staffChangedElsewhereSignsOutSomeoneRemovedAndTellsTheWindow() {   // the change came by sync
+        staff.add("Asha", "2580", StaffRole.OWNER);
+        Staff ravi = staff.add("Ravi", "1111", StaffRole.STAFF);
+        session.signIn(ravi.id(), "1111");
+        List<String> told = new ArrayList<>();
+        session.onChange(() -> told.add(session.currentName()));
+        String at = Timestamps.format(Timestamps.now(CLOCK));
+        db.inTransaction(c -> {
+            StaffRepository.upsert(c, ravi, true, at);          // what the sync wrote: Ravi removed on another counter
+            return null;
+        });
+        session.staffChanged();
+        assertThat(told).containsExactly("");
+        assertThat(session.current()).isEmpty();
+        db.inTransaction(c -> {
+            StaffRepository.upsert(c, ravi, false, at);         // taken back on: he still signs in again
+            return null;
+        });
+        session.staffChanged();
+        assertThat(session.current()).isEmpty();
+        assertThat(told).hasSize(2);
     }
 
     @Test

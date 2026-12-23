@@ -22,7 +22,7 @@ public final class Session {
         return staff;
     }
 
-    /** Runs after someone signs in, the counter locks, or the staff list changes here. */
+    /** Runs after someone signs in, the counter locks, or the staff list changes, here or by sync. */
     public void onChange(Runnable listener) {
         listeners.add(listener);
     }
@@ -90,6 +90,18 @@ public final class Session {
         staff.remove(id);
         Staff c = current;
         if (c != null && c.id().equals(id)) {
+            current = null;
+        }
+        changed();
+    }
+
+    /**
+     * The staff list changed on another counter and has arrived here: someone removed there is signed out here too,
+     * and the listeners run, on the thread that applied the change.
+     */
+    public void staffChanged() {
+        Staff c = current;
+        if (c != null && staff.find(c.id()).isEmpty()) {
             current = null;
         }
         changed();

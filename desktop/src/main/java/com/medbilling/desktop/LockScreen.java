@@ -3,12 +3,14 @@ package com.medbilling.desktop;
 import com.medbilling.core.staff.Session;
 import com.medbilling.core.staff.Staff;
 import java.util.List;
+import java.util.UUID;
 import javafx.application.Platform;
 import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.PasswordField;
 import javafx.scene.control.ScrollPane;
+import javafx.scene.control.Toggle;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.layout.FlowPane;
@@ -28,7 +30,10 @@ final class LockScreen extends StackPane {
     private final Label pinFor = new Label("Tap your name first");
     private final PasswordField pinField = new PasswordField();
     private final Label message = new Label();
+    private final FlowPane names = new FlowPane(10, 10);
     private final VBox pinBox;
+    private List<String> shown = List.of();
+    private boolean rebuilding;
 
     LockScreen(Session session, Runnable onSignedIn) {
         this.session = session;
@@ -42,18 +47,8 @@ final class LockScreen extends StackPane {
         Label hint = new Label("Tap your name, then type your PIN.");
         hint.getStyleClass().add("muted");
         hint.setWrapText(true);
-        FlowPane names = new FlowPane(10, 10);
         names.getStyleClass().add("lock-people");
-        List<Staff> staff = session.staff().all();
-        for (Staff s : staff) {
-            ToggleButton b = new ToggleButton(s.name());
-            b.getStyleClass().add("lock-person");
-            b.setUserData(s);
-            b.setToggleGroup(people);
-            b.setAccessibleText("Sign in as " + s.name());
-            b.setMinWidth(Region.USE_PREF_SIZE);
-            names.getChildren().add(b);
-        }
+        showNames(session.staff().all());
         ScrollPane namesScroll = new ScrollPane(names);
         namesScroll.setFitToWidth(true);
         namesScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
@@ -87,6 +82,9 @@ final class LockScreen extends StackPane {
         getChildren().add(card);
 
         people.selectedToggleProperty().addListener((o, old, now) -> {
+            if (rebuilding) {
+                return;
+            }
             if (now == null) {
                 if (old != null) {
                     old.setSelected(true);                     // a name stays picked
@@ -101,10 +99,66 @@ final class LockScreen extends StackPane {
             message.setManaged(false);
             pinField.requestFocus();
         });
-        if (staff.size() == 1) {
+        pickTheOnlyName();
+        Platform.runLater(() -> (pinBox.isDisabled() ? names : pinField).requestFocus());
+    }
+
+    /**
+     * The staff list changed, perhaps on another counter: shows the names as they are now. Whoever was picked stays
+     * picked, with what they typed, unless they were taken off the list.
+     */
+    void refresh() {
+        List<Staff> staff = session.staff().all();
+        if (keys(staff).equals(shown)) {
+            return;
+        }
+        Toggle was = people.getSelectedToggle();
+        UUID picked = was != null && was.getUserData() instanceof Staff s ? s.id() : null;
+        rebuilding = true;
+        try {
+            showNames(staff);
+            for (Toggle t : people.getToggles()) {
+                if (t.getUserData() instanceof Staff s && s.id().equals(picked)) {
+                    people.selectToggle(t);
+                    pinFor.setText("PIN for " + s.name());
+                }
+            }
+        } finally {
+            rebuilding = false;
+        }
+        if (people.getSelectedToggle() == null) {
+            pinFor.setText("Tap your name first");
+            pinField.clear();
+            pinBox.setDisable(true);
+            message.setVisible(false);
+            message.setManaged(false);
+            pickTheOnlyName();
+        }
+    }
+
+    private void showNames(List<Staff> staff) {
+        people.getToggles().clear();
+        names.getChildren().clear();
+        for (Staff s : staff) {
+            ToggleButton b = new ToggleButton(s.name());
+            b.getStyleClass().add("lock-person");
+            b.setUserData(s);
+            b.setToggleGroup(people);
+            b.setAccessibleText("Sign in as " + s.name());
+            b.setMinWidth(Region.USE_PREF_SIZE);
+            names.getChildren().add(b);
+        }
+        shown = keys(staff);
+    }
+
+    private static List<String> keys(List<Staff> staff) {
+        return staff.stream().map(s -> s.id() + " " + s.name()).toList();
+    }
+
+    private void pickTheOnlyName() {
+        if (people.getToggles().size() == 1) {
             people.selectToggle(people.getToggles().get(0));
         }
-        Platform.runLater(() -> (pinBox.isDisabled() ? names : pinField).requestFocus());
     }
 
     private GridPane keypad() {

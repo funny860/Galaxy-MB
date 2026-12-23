@@ -22,8 +22,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Base64;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * Applies a change made on another counter, once. It writes with its own SQL, so nothing it applies is logged again
@@ -39,14 +44,50 @@ public final class ChangeApplier {
 
     private final Database db;
     private final ProductSearch search;
+    private final List<Consumer<Set<String>>> listeners = new CopyOnWriteArrayList<>();
 
     public ChangeApplier(Database db, ProductSearch search) {
         this.db = db;
         this.search = search;
     }
 
+    /**
+     * Runs after changes from another counter are applied here, with the kinds of the new ones, once a round:
+     * for example {@code staff}, so the counter asks who is there again. Runs on the thread that applied them.
+     */
+    public void onApplied(Consumer<Set<String>> listener) {
+        listeners.add(listener);
+    }
+
     /** Applies the change; false, and nothing changes, when its id is already in the log. */
     public boolean apply(Change change) {
+        return applyAll(List.of(change)) == 1;
+    }
+
+    /**
+     * Applies one round of changes in order and returns how many were new; then tells the listeners, once, also
+     * when a change fails part way: those before it are in, and are not new when the round comes again.
+     */
+    public int applyAll(List<Change> changes) {
+        Set<String> kinds = new TreeSet<>();
+        int applied = 0;
+        try {
+            for (Change change : changes) {
+                if (applyOne(change)) {
+                    kinds.add(change.kind());
+                    applied++;
+                }
+            }
+        } finally {
+            if (!kinds.isEmpty()) {
+                Set<String> told = Set.copyOf(kinds);
+                listeners.forEach(l -> l.accept(told));
+            }
+        }
+        return applied;
+    }
+
+    private boolean applyOne(Change change) {
         Optional<Product> forSearch = db.inTransaction(c -> {
             if (!logged(c, change)) {
                 return null;
