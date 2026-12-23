@@ -125,6 +125,8 @@ public final class ShopHub implements AutoCloseable {
 
     /** Runs the hub until the process is stopped. */
     public static void main(String[] args) {
+        // the shop's first copy can take minutes to upload over a shop's broadband; counters keep 30 s
+        System.setProperty("sun.net.httpserver.maxReqTime", Long.toString(HubLink.SEED_TIMEOUT.toSeconds()));
         ShopHub hub;
         try {
             hub = fromArgs(List.of(args), System.getenv(), Clock.systemDefaultZone());

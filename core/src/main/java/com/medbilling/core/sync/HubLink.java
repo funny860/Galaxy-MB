@@ -34,7 +34,8 @@ public final class HubLink {
     static final String LAST_CONTACT = "hub.last_contact";
     static final String NOT_REACHABLE = "Shop hub not reachable";
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
-    private static final Duration SEED_TIMEOUT = Duration.ofMinutes(10);
+    /** How long the first copy of the shop may take to reach the hub. */
+    static final Duration SEED_TIMEOUT = Duration.ofMinutes(20);
 
     private final Database db;
     private final ChangeApplier applier;
