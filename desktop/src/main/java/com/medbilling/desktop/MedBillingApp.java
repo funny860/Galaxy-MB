@@ -263,6 +263,7 @@ public final class MedBillingApp extends Application implements CounterControl {
         view.addScreen("settings", "Settings", Feather.SLIDERS, KeyCode.F9,
                 new SettingsPane(services, counters, findAt));
         view.setOwnerOnly("settings");
+        view.setOwnerOnly("items");   // where items are edited and stock is corrected
         view.useSession(services.session());
         return view;
     }

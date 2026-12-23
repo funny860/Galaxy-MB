@@ -106,6 +106,25 @@ class LockScreenTest extends ApplicationTest {
     }
 
     @Test
+    void staffCannotEditItemsOrCorrectStock() {   // the Items screen is where both happen
+        services.session().add("Asha", "2580", StaffRole.OWNER);
+        services.session().add("Ravi", "1111", StaffRole.STAFF);
+        services.session().lock();
+        open();
+        clickOn("Ravi");
+        write("1111");
+        assertThat(showing("#itemsNav")).isFalse();
+        type(KeyCode.F7);
+        assertThat(view.currentScreen()).isEqualTo("billing");
+        clickOn("#lockButton");
+        clickOn("Asha");
+        write("2580");
+        assertThat(showing("#itemsNav")).isTrue();
+        type(KeyCode.F7);
+        assertThat(view.currentScreen()).isEqualTo("items");
+    }
+
+    @Test
     void lockScreenFitsWithLargeText() {
         for (String name : List.of("Asha Lakshmi Narayanan", "Ravi", "Mohan", "Sita", "Abdul Rahman", "Priya")) {
             services.session().add(name, "2580", name.equals("Ravi") ? StaffRole.OWNER : StaffRole.STAFF);
