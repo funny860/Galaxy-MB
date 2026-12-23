@@ -162,4 +162,16 @@ class PhoneCameraServerTest {
         assertThat(second.body()).isEqualTo("The counter is busy with the last photo. Try again.");
         assertThat(first.get().statusCode()).isEqualTo(200);
     }
+
+    @Test
+    void closingTheAppStopsEveryPhone() throws Exception {
+        PhoneCameraServer other = new PhoneCameraServer((image, codes) -> "Added");
+        other.start(0);
+
+        PhoneCameraServer.stopAll();
+
+        assertThat(server.running()).isFalse();
+        assertThat(other.running()).isFalse();
+        assertThat(other.token()).isNull();
+    }
 }

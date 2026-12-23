@@ -56,6 +56,9 @@ public final class PhoneCameraServer {
         }
     }
 
+    /** Every phone page running in this app, so closing the app can stop them all. */
+    private static final java.util.Set<PhoneCameraServer> RUNNING = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private final PhotoHandler handler;
     private final FrameDecoder decoder = new FrameDecoder();
     private final SecureRandom random = new SecureRandom();
@@ -92,6 +95,14 @@ public final class PhoneCameraServer {
         server.start();
         http = server;
         token = newToken;
+        RUNNING.add(this);
+    }
+
+    /** Stops every phone page in this app; the app calls it as it closes. */
+    public static void stopAll() {
+        for (PhoneCameraServer s : List.copyOf(RUNNING)) {
+            s.stop();
+        }
     }
 
     public synchronized boolean running() {
@@ -116,6 +127,7 @@ public final class PhoneCameraServer {
             workers = null;
         }
         token = null;
+        RUNNING.remove(this);
     }
 
     /** The phone page's address on each of the given IPv4 addresses. */
