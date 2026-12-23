@@ -81,6 +81,35 @@ class HubTest {
         assertThat(onHub.log.lastSeq()).isEqualTo(main.log.lastSeq());
     }
 
+    /** A laptop away from the shop, joined through the hub. */
+    private TestShop joinLaptop(String name) throws IOException {
+        Database db = Database.open(dir.resolve(name + ".db"));
+        open.add(db);
+        SyncClient.join(db, CLOCK, hubAddr, ShopKey.display(key), name);
+        return new TestShop(db, CLOCK);
+    }
+
+    private SyncClient clientOf(TestShop counter) {
+        return new SyncClient(counter.db, counter.applier, counter.log, counter.settings, CLOCK,
+                new InetSocketAddress(InetAddress.getLoopbackAddress(), mainServer.discoveryPort()));
+    }
+
+    @Test
+    void aLaptopJoinsThroughTheHubWithANumberTheShopNeverGives() throws IOException {
+        main.sell(main.dolo(), 20);
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        TestShop laptop = joinLaptop("laptop");
+        assertThat(laptop.settings.counterNumber()).isEqualTo(10);
+        assertThat(laptop.settings.counterRole()).isEqualTo(CounterRole.JOINED);
+        assertThat(laptop.settings.get("counter.main_address", "")).isEqualTo(hubAddr);
+        assertThat(laptop.bills.billsOn(TODAY)).hasSize(1);
+        assertThat(laptop.batches.findByShortCode("MB0000001").orElseThrow().unitsInStock()).isEqualTo(100);
+        assertThat(laptop.settings.get(SyncServer.HUB_SEEDED, "none")).isEqualTo("none");
+        assertThat(laptop.settings.get(HubLink.ADDRESS, "none")).isEqualTo("none");
+        assertThat(joinLaptop("tablet").settings.counterNumber()).isEqualTo(11);
+    }
+
     @Test
     void anEmptyHubTellsALaptopToStartFromTheMainCounter() throws IOException {
         Database laptop = Database.open(dir.resolve("laptop.db"));

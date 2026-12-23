@@ -304,13 +304,17 @@ public final class SyncServer {
         String name = json.has("name") ? json.get("name").getAsString() : "";
         int number = db.inTransaction(c -> {
             List<Integer> taken = new ArrayList<>();
-            try (PreparedStatement s = c.prepareStatement("SELECT number FROM counters");
+            // a number that ever made a change stays taken, also on a hub filled again after losing its data
+            try (PreparedStatement s = c.prepareStatement(
+                    "SELECT number FROM counters UNION SELECT DISTINCT counter FROM changes");
                     ResultSet rs = s.executeQuery()) {
                 while (rs.next()) {
                     taken.add(rs.getInt(1));
                 }
             }
-            for (int n = 2; n <= 9; n++) {
+            int first = hub ? FIRST_HUB_COUNTER : 2;
+            int last = hub ? LAST_HUB_COUNTER : 9;
+            for (int n = first; n <= last; n++) {
                 if (!taken.contains(n)) {
                     try (PreparedStatement s = c.prepareStatement(
                             "INSERT INTO counters (number, name, joined_at) VALUES (?, ?, ?)")) {
@@ -322,7 +326,8 @@ public final class SyncServer {
                     return n;
                 }
             }
-            throw new Refused(409, "This shop already has 9 counters");
+            throw new Refused(409, hub ? "This shop hub already has " + (last - first + 1) + " counters"
+                    : "This shop already has 9 counters");
         });
         JsonObject reply = new JsonObject();
         reply.addProperty("number", number);
