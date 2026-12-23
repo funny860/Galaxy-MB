@@ -28,6 +28,9 @@ import javafx.animation.Timeline;
 import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar;
+import javafx.scene.control.ButtonType;
 import javafx.scene.input.KeyCode;
 import javafx.stage.Stage;
 import org.kordamp.ikonli.feather.Feather;
@@ -52,6 +55,7 @@ public final class MedBillingApp extends Application implements CounterControl {
     private MainView view;
     private SyncServer server;
     private ScheduledExecutorService syncLoop;
+    private AppLock appLock;
 
     @Override
     public void start(Stage stage) {
@@ -61,6 +65,9 @@ public final class MedBillingApp extends Application implements CounterControl {
             Files.createDirectories(dataDir);
         } catch (IOException e) {
             throw new UncheckedIOException("Could not create " + dataDir, e);
+        }
+        if (!lockDataFolder()) {
+            return;
         }
         clock = Clock.systemDefaultZone();
         db = Database.open(dataDir.resolve("medbilling.db"));
@@ -83,6 +90,27 @@ public final class MedBillingApp extends Application implements CounterControl {
             pause.setOnFinished(e -> Platform.exit());
             pause.play();
         }
+    }
+
+    /** Takes the data folder for this copy of the app; if another copy has it, says so and closes. */
+    private boolean lockDataFolder() {
+        try {
+            appLock = AppLock.acquire(dataDir).orElse(null);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not open " + dataDir, e);
+        }
+        if (appLock != null) {
+            return true;
+        }
+        Theme.loadFonts();
+        Alert alert = new Alert(Alert.AlertType.INFORMATION, AppLock.ALREADY_OPEN,
+                new ButtonType("Close", ButtonBar.ButtonData.OK_DONE));
+        alert.setTitle("MedBilling");
+        alert.setHeaderText(null);
+        Theme.styleLike(alert.getDialogPane(), null);
+        alert.showAndWait();
+        Platform.exit();
+        return false;
     }
 
     /** Builds the services and screens over the database and takes this counter's part in the shop. */
@@ -200,6 +228,13 @@ public final class MedBillingApp extends Application implements CounterControl {
         if (db != null) {
             backUp();
             db.close();
+        }
+        if (appLock != null) {
+            try {
+                appLock.close();
+            } catch (IOException e) {
+                // the lock goes with the process anyway
+            }
         }
     }
 
