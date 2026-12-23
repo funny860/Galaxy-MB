@@ -6,6 +6,8 @@ import com.medbilling.core.sync.ChangeLog;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -54,6 +56,49 @@ public final class BarcodeRepository {
                     return rs.next();
                 }
             }
+        });
+    }
+
+    /** The codes linked to the item, in order. */
+    public List<String> codesFor(UUID productId) {
+        return db.query(c -> {
+            List<String> codes = new ArrayList<>();
+            try (PreparedStatement s = c.prepareStatement(
+                    "SELECT code FROM barcodes WHERE product_id = ? ORDER BY code")) {
+                s.setString(1, productId.toString());
+                try (ResultSet rs = s.executeQuery()) {
+                    while (rs.next()) {
+                        codes.add(rs.getString(1));
+                    }
+                }
+            }
+            return codes;
+        });
+    }
+
+    /**
+     * Removes the code's link, so scanning it asks again which item it is, and logs it as change kind
+     * {@code barcode-unlink}; false when the code was not linked.
+     */
+    public boolean unlink(String code) {
+        return db.inTransaction(c -> {
+            String productId;
+            try (PreparedStatement s = c.prepareStatement("SELECT product_id FROM barcodes WHERE code = ?")) {
+                s.setString(1, code);
+                try (ResultSet rs = s.executeQuery()) {
+                    if (!rs.next()) {
+                        return false;
+                    }
+                    productId = rs.getString(1);
+                }
+            }
+            try (PreparedStatement s = c.prepareStatement("DELETE FROM barcodes WHERE code = ?")) {
+                s.setString(1, code);
+                s.executeUpdate();
+            }
+            ChangeLog.record(c, Timestamps.now(clock), "barcode-unlink", code,
+                    ChangeLog.fields("code", code, "productId", productId));
+            return true;
         });
     }
 }

@@ -11,6 +11,8 @@ import com.medbilling.core.db.Database;
 import com.medbilling.core.db.Timestamps;
 import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.stock.StockCorrection;
+import com.medbilling.core.stock.StockCorrectionService;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -23,9 +25,12 @@ import java.util.Optional;
  * as a new change; the change itself goes into this counter's log under its own id and counter.
  */
 public final class ChangeApplier {
-    /** Which of two changes to the same thing is later: by time, then counter, then id. */
+    /**
+     * Which of two changes to the same thing is later: by time, then counter. One counter's changes arrive in the
+     * order it made them, so of two with the same time and counter, the one arriving now is the later.
+     */
     private static final Comparator<Change> LATER = Comparator.comparing(Change::createdAt)
-            .thenComparingInt(Change::counter).thenComparing(c -> c.id().toString());
+            .thenComparingInt(Change::counter);
 
     private final Database db;
     private final ProductSearch search;
@@ -51,12 +56,22 @@ public final class ChangeApplier {
                     }
                 }
                 case "barcode" -> {
-                    if (isLatest(c, change)) {
+                    if (isLatestOf(c, change, "barcode", "barcode-unlink")) {
                         JsonObject b = object(change);
                         update(c, "INSERT INTO barcodes (code, product_id) VALUES (?, ?) "
                                 + "ON CONFLICT (code) DO UPDATE SET product_id = excluded.product_id",
                                 text(b, "code"), text(b, "productId"));
                     }
+                }
+                case "barcode-unlink" -> {
+                    if (isLatestOf(c, change, "barcode", "barcode-unlink")) {
+                        update(c, "DELETE FROM barcodes WHERE code = ?", text(object(change), "code"));
+                    }
+                }
+                case "stock-correction" -> {
+                    StockCorrection sc = Json.gson().fromJson(change.body(), StockCorrection.class);
+                    StockCorrectionService.insert(c, sc);
+                    moveStock(c, sc.batchId().toString(), sc.delta(), at);
                 }
                 case "customer" -> {
                     if (isLatest(c, change)) {
@@ -125,7 +140,23 @@ public final class ChangeApplier {
             s.setString(2, change.entity());
             s.setString(3, change.id().toString());
             try (ResultSet rs = s.executeQuery()) {
-                return !rs.next() || LATER.compare(change, ChangeLog.read(rs)) > 0;
+                return !rs.next() || LATER.compare(change, ChangeLog.read(rs)) >= 0;
+            }
+        }
+    }
+
+    /** Whether no other logged change of these kinds to the same thing is later: a link and an unlink of a code. */
+    private static boolean isLatestOf(Connection c, Change change, String kind, String otherKind)
+            throws SQLException {
+        try (PreparedStatement s = c.prepareStatement("SELECT seq, id, counter, kind, entity, body, created_at "
+                + "FROM changes WHERE kind IN (?, ?) AND entity = ? AND id <> ? "
+                + "ORDER BY created_at DESC, counter DESC, id DESC LIMIT 1")) {
+            s.setString(1, kind);
+            s.setString(2, otherKind);
+            s.setString(3, change.entity());
+            s.setString(4, change.id().toString());
+            try (ResultSet rs = s.executeQuery()) {
+                return !rs.next() || LATER.compare(change, ChangeLog.read(rs)) >= 0;
             }
         }
     }
