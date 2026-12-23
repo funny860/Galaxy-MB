@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Mac app's settings, given to jpackage with resource-dir in place of its own. It is jpackage's usual Info.plist
+  plus NSCameraUsageDescription: without that text macOS refuses the camera. The build fills in the version
+  and the build number below.
+-->
+<plist version="1.0">
+<dict>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>English</string>
+  <key>CFBundleAllowMixedLocalizations</key>
+  <true/>
+  <key>CFBundleExecutable</key>
+  <string>MedBilling</string>
+  <key>CFBundleIconFile</key>
+  <string>MedBilling.icns</string>
+  <key>CFBundleIdentifier</key>
+  <string>in.medbilling.counter</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>MedBilling</string>
+  <key>CFBundleDisplayName</key>
+  <string>MedBilling</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>APP_VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>APP_BUILD</string>
+  <key>CFBundleSignature</key>
+  <string>????</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.business</string>
+  <key>NSHumanReadableCopyright</key>
+  <string>MedBilling</string>
+  <key>NSHighResolutionCapable</key>
+  <string>true</string>
+  <key>NSCameraUsageDescription</key>
+  <string>MedBilling reads barcodes and recognises packs with the camera.</string>
+</dict>
+</plist>

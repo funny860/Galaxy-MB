@@ -89,3 +89,64 @@ jobs:
         with:
           name: MedBilling-windows-installer
           path: installer/*.msi
+
+  # The Mac app, for Apple Silicon Macs (macos-latest runs on one, so the jar holds the Mac ARM camera library and
+  # the Java inside the app is for that chip). Not signed yet. Data stays in ~/Library/Application Support/MedBilling.
+  mac-app:
+    runs-on: macos-latest
+    needs: test
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout cannot fetch
+      # ("couldn't find remote ref <64-character id>"), so the commit is fetched with git itself.
+      - name: Check out the commit
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build the jar
+        run: mvn -B -DskipTests package
+      - name: Check the camera library loads from the jar
+        run: java -cp desktop/target/dist/medbilling.jar .github/ci/CheckCameraLibrary.java
+      # jpackage refuses a Mac app version starting with 0, so jpackage gets the run number, and the app's settings
+      # show 0.2.<run number> like the Windows app, with the run number as the build.
+      - name: Write the Mac app's settings, with the camera permission text
+        shell: bash
+        run: |
+          mkdir mac-resources
+          sed -e "s/APP_VERSION/0.2.${{ github.run_number }}/" -e "s/APP_BUILD/${{ github.run_number }}/" \
+            .github/mac/Info.plist > mac-resources/Info.plist
+      - name: Make the Mac app
+        run: >
+          jpackage --type app-image --name MedBilling --app-version ${{ github.run_number }}
+          --vendor MedBilling --description "Billing for medical stores"
+          --mac-package-identifier in.medbilling.counter --mac-package-name MedBilling
+          --resource-dir mac-resources
+          --input desktop/target/dist --main-jar medbilling.jar
+          --main-class com.medbilling.desktop.Main --dest out
+      - name: Check the Mac app asks before using the camera
+        run: /usr/libexec/PlistBuddy -c "Print :NSCameraUsageDescription" out/MedBilling.app/Contents/Info.plist
+      - name: Make the Mac disk image (.dmg)
+        shell: bash
+        run: |
+          # The Mac build machines' disk image tool now and then says "Resource busy": try up to three times.
+          for try in 1 2 3; do
+            jpackage --type dmg --app-image out/MedBilling.app --name MedBilling \
+              --app-version ${{ github.run_number }} --dest installer && break
+            sleep 15
+          done
+          ls -l installer/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedBilling-mac
+          path: installer/*.dmg
