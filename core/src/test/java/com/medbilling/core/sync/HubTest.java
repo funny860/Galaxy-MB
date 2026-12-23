@@ -14,6 +14,9 @@ import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.staff.Staff;
 import com.medbilling.core.staff.StaffRole;
+import com.medbilling.core.stock.CorrectionReason;
+import com.medbilling.core.stock.StockCorrection;
+import com.medbilling.core.stock.StockCorrectionService;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -169,12 +172,16 @@ class HubTest {
         main.sell(main.dolo(), 10);
         main.customers.remember("9848012345", "Ravi at the main counter");
         main.staff.add("Asha", "2580", StaffRole.OWNER);
+        main.products.edit(main.dolo().withGenericName("Paracetamol 650"));
         c2.sell(c2.dolo(), 5);
         c2.customers.remember("9848012345", "Ravi at counter 2");
         laptop.sell(laptop.dolo(), 7);
         laptop.customers.remember("9848012345", "Ravi on the laptop");
         laptop.customers.remember("9700000001", "Sita");
         Staff ravi = laptop.staff.add("Ravi", "1111", StaffRole.STAFF);
+        UUID dl1 = laptop.batches.findByShortCode("MB0000001").orElseThrow().id();
+        new StockCorrectionService(laptop.db, CLOCK).takeOff(dl1, 3, CorrectionReason.DAMAGED, "Strip torn");
+        laptop.barcodes.link("8901234567890", laptop.dolo().id());
 
         for (int round = 0; round < 3; round++) {
             for (String who : order.split(" ")) {
@@ -186,7 +193,11 @@ class HubTest {
         for (TestShop counter : List.of(main, c2, laptop, hubData())) {
             assertThat(idsOf(counter)).isEqualTo(ids);
             assertThat(counter.log.after(0, 0, Integer.MAX_VALUE)).hasSize(ids.size());   // nothing twice
-            assertThat(stockOf(counter)).isEqualTo(120 - 10 - 5 - 7);
+            assertThat(stockOf(counter)).isEqualTo(120 - 10 - 5 - 7 - 3);
+            assertThat(counter.dolo().genericName()).isEqualTo("Paracetamol 650");
+            assertThat(counter.barcodes.findProductId("8901234567890")).contains(counter.dolo().id());
+            assertThat(new StockCorrectionService(counter.db, CLOCK).history(dl1))
+                    .extracting(StockCorrection::note).containsExactly("Strip torn");
             assertThat(counter.bills.billsOn(TODAY)).extracting(Bill::billNo)
                     .containsExactlyInAnyOrder("26-27/000001", "26-27/C2-000001", "26-27/C10-000001");
             assertThat(counter.customers.nameFor("9848012345")).contains("Ravi on the laptop");   // the higher number
