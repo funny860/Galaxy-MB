@@ -10,6 +10,10 @@ import com.google.gson.JsonParser;
 import com.medbilling.core.TestData;
 import com.medbilling.core.TestData.MutableClock;
 import com.medbilling.core.db.Database;
+import com.medbilling.core.staff.Session;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRepository;
+import com.medbilling.core.staff.StaffRole;
 import com.medbilling.core.sync.Change;
 import com.medbilling.core.sync.ChangeLog;
 import java.time.Duration;
@@ -41,6 +45,27 @@ class StockCorrectionServiceTest {
         assertThat(c.unitsAfter()).isEqualTo(120);
         assertThat(c.createdAt()).isEqualTo(LocalDateTime.of(2026, 12, 17, 14, 0));
         assertThat(units()).isEqualTo(120);
+    }
+
+    @Test
+    void aCorrectionMadeWhileRaviIsSignedInRecordsRavi() {
+        Session session = new Session(new StaffRepository(db, clock));
+        session.add("Asha", "2580", StaffRole.OWNER);
+        Staff ravi = session.add("Ravi", "1111", StaffRole.STAFF);
+        session.signIn(ravi.id(), "1111");
+        StockCorrection c = new StockCorrectionService(db, clock, session)
+                .takeOff(dl1.id(), 5, CorrectionReason.DAMAGED, "");
+        assertThat(c.madeBy()).isEqualTo("Ravi");
+        assertThat(corrections.history(dl1.id())).extracting(StockCorrection::madeBy).containsExactly("Ravi");
+    }
+
+    @Test
+    void withLoginsOffACorrectionRecordsNobody() {
+        Session session = new Session(new StaffRepository(db, clock));
+        StockCorrection c = new StockCorrectionService(db, clock, session)
+                .setCount(dl1.id(), 120, CorrectionReason.COUNT_CORRECTION, "");
+        assertThat(c.madeBy()).isEmpty();
+        assertThat(corrections.history(dl1.id())).extracting(StockCorrection::madeBy).containsExactly("");
     }
 
     @Test

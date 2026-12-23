@@ -8,6 +8,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.medbilling.core.TestData.MutableClock;
 import com.medbilling.core.catalog.Product;
 import com.medbilling.core.catalog.Schedule;
+import com.medbilling.core.staff.Session;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
 import com.medbilling.core.stock.CorrectionReason;
 import com.medbilling.core.stock.StockCorrection;
 import com.medbilling.core.stock.StockCorrectionService;
@@ -53,6 +56,38 @@ class ItemChangesSyncTest {
                     .extracting(StockCorrection::reason)
                     .containsExactlyInAnyOrder(CorrectionReason.DAMAGED, CorrectionReason.COUNT_CORRECTION);
         }
+    }
+
+    @Test
+    void counterTwoShowsWhoMadeACorrection() {
+        main.importInvoice("INV-1", DOLO_CSV);
+        ship(main, c2);
+        Session session = new Session(main.staff);
+        session.add("Asha", "2580", StaffRole.OWNER);
+        Staff ravi = session.add("Ravi", "1111", StaffRole.STAFF);
+        session.signIn(ravi.id(), "1111");
+        new StockCorrectionService(main.db, clock, session).takeOff(dl1(main), 20, CorrectionReason.DAMAGED, "");
+        ship(main, c2);
+        assertThat(new StockCorrectionService(c2.db, clock).history(dl1(c2)))
+                .extracting(StockCorrection::madeBy).containsExactly("Ravi");
+    }
+
+    @Test
+    void aCorrectionFromAnOlderCounterWithoutAPersonStillApplies() {
+        main.importInvoice("INV-1", DOLO_CSV);
+        ship(main, c2);
+        String id = UUID.randomUUID().toString();
+        main.db.inTransaction(c -> {
+            com.medbilling.core.sync.ChangeLog.record(c, java.time.LocalDateTime.of(2026, 12, 17, 14, 0),
+                    "stock-correction", id, com.google.gson.JsonParser.parseString("{\"id\":\"" + id
+                            + "\",\"batchId\":\"" + dl1(main) + "\",\"unitsBefore\":120,\"delta\":-20,"
+                            + "\"reason\":\"DAMAGED\",\"note\":\"\",\"createdAt\":\"2026-12-17T14:00:00\"}"));
+            return null;
+        });
+        ship(main, c2);
+        assertThat(stock(c2)).isEqualTo(100);
+        assertThat(new StockCorrectionService(c2.db, clock).history(dl1(c2)))
+                .extracting(StockCorrection::madeBy).containsExactly("");
     }
 
     @Test
