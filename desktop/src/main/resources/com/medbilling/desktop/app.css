@@ -742,3 +742,94 @@
     -fx-padding: 1.25em;
     -fx-background-color: -mb-foil;
 }
+
+/* Items */
+
+.items-pane {
+    -fx-padding: 1em;
+}
+
+.items-pack-width {
+    -mb-length: 5em;
+}
+
+.items-stock-width {
+    -mb-length: 6em;
+}
+
+.items-check-width {
+    -mb-length: 8em;
+}
+
+.batches-exp-width {
+    -mb-length: 4.5em;
+}
+
+.batches-mrp-width {
+    -mb-length: 5.5em;
+}
+
+.batches-stock-width {
+    -mb-length: 6.5em;
+}
+
+.item-detail-sheet {
+    -fx-pref-width: 30em;
+    -fx-min-width: 30em;
+    -fx-max-width: 30em;
+}
+
+/* Large text on a 1366 px screen: a narrower detail, so the list keeps its columns. */
+.large-text .item-detail-sheet {
+    -fx-pref-width: 24em;
+    -fx-min-width: 24em;
+    -fx-max-width: 24em;
+}
+
+.items-detail-scroll, .items-detail-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.item-detail {
+    -fx-padding: 0 0.75em 0 0;
+}
+
+.items-table .table-row-cell, .batches-table .table-row-cell {
+    -fx-cell-size: 2.75em;
+}
+
+.items-table .table-cell, .batches-table .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.5em;
+}
+
+.batches-table {
+    -fx-pref-height: 10em;
+    -fx-min-height: 8em;
+}
+
+.stock-tag {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+}
+
+.batches-table .expired, .batches-table .below-zero {
+    -fx-text-fill: -mb-red;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.code-label {
+    -fx-font-size: 1.0625em;
+}
+
+.correct-stock-dialog {
+    -fx-padding: 1.25em;
+    -fx-background-color: -mb-foil;
+    -fx-pref-width: 34em;
+}
