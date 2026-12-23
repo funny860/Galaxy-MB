@@ -1174,3 +1174,9 @@
 .bill-lines .table-row-cell:empty .table-cell {
     -fx-border-color: transparent;
 }
+
+/* Shop hub: the main counter's switch for syncing with the hub, as large as a button */
+
+.hub-toggle {
+    -fx-min-height: 2.75em;
+}

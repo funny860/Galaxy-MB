@@ -6,9 +6,11 @@ import com.medbilling.core.TestData;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.sync.CounterInfo;
 import com.medbilling.core.sync.ShopKey;
+import com.medbilling.core.sync.SyncStatus;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import javafx.scene.Node;
@@ -163,6 +165,74 @@ class CountersPaneTest extends ApplicationTest {
         assertThat(lookup("#countersMessage").queryLabeled().getText())
                 .isEqualTo("The shop key has 16 letters and digits");
         assertThat(services.settings().get("counter.shop_key", "")).isEqualTo("ABCDEFGHJKLMNPQR");
+    }
+
+    @Test
+    void theMainCounterTurnsOnSyncWithTheShopHub() {
+        clickOn("#allowJoinToggle");
+        assertThat(lookup("#hubToggle").queryLabeled().getText()).isEqualTo("Sync with the shop hub");
+        clickOn("#hubAddressField").write("hub.example.com");
+        clickOn("#hubToggle");
+        assertThat(services.settings().get("hub.address", "")).isEqualTo("hub.example.com:47800");
+        assertThat(services.settings().get("hub.on", "")).isEqualTo("true");
+        assertThat(control.hubChanges).isEqualTo(1);
+        assertThat(lookup("#hubAddressField").query().isDisabled()).isTrue();   // turn off to change it
+        assertThat(lookup("#hubStatus").queryLabeled().getText()).isEqualTo("Connecting to the shop hub");
+        clickOn("#hubToggle");
+        assertThat(services.settings().get("hub.on", "")).isEqualTo("false");
+        assertThat(lookup("#hubAddressField").query().isDisabled()).isFalse();
+        assertThat(control.hubChanges).isEqualTo(2);
+    }
+
+    @Test
+    void theShopHubNeedsAnAddress() {
+        clickOn("#allowJoinToggle");
+        clickOn("#hubToggle");
+        assertThat(lookup("#countersMessage").queryLabeled().getText()).isEqualTo("Type the shop hub's address");
+        assertThat(lookup("#hubToggle").queryAs(javafx.scene.control.CheckBox.class).isSelected()).isFalse();
+        assertThat(services.settings().get("hub.on", "false")).isEqualTo("false");
+    }
+
+    @Test
+    void howTheShopHubIsKeepingUpIsShown() {
+        interact(() -> {
+            services.settings().put("hub.address", "hub.example.com:47800");
+            services.settings().put("hub.on", "true");
+        });
+        control.hubStatus = new SyncStatus(true, LocalDateTime.of(2026, 12, 17, 14, 0), 0, "");
+        clickOn("#allowJoinToggle");
+        assertThat(lookup("#hubToggle").queryAs(javafx.scene.control.CheckBox.class).isSelected()).isTrue();
+        assertThat(lookup("#hubAddressField").queryTextInputControl().getText()).isEqualTo("hub.example.com:47800");
+        assertThat(lookup("#hubStatus").queryLabeled().getText()).isEqualTo("In sync. Last synced 2:00 pm.");
+        LocalDate today = LocalDate.of(2026, 12, 17);
+        LocalDateTime two = LocalDateTime.of(2026, 12, 17, 14, 0);
+        assertThat(CountersPane.hubText(new SyncStatus(false, two, 2, "Shop hub not reachable"), today))
+                .isEqualTo("Shop hub not reachable since 2:00 pm. Billing continues. 2 bills to send.");
+        assertThat(CountersPane.hubText(new SyncStatus(false, null, 1, "Shop hub not reachable"), today))
+                .isEqualTo("Shop hub not reachable. Billing continues. 1 bill to send.");
+        assertThat(CountersPane.hubText(new SyncStatus(false, two, 0, "Wrong shop key"), today))
+                .isEqualTo("The shop hub has another shop key. Start the hub again with this shop's key.");
+        assertThat(CountersPane.hubText(null, today)).isEqualTo("Connecting to the shop hub");
+    }
+
+    @Test
+    void theShopHubPartFitsInLargeText() {
+        control.hubStatus = new SyncStatus(false, LocalDateTime.of(2026, 12, 16, 18, 5), 12,
+                "Shop hub not reachable");
+        interact(() -> {
+            services.settings().put("hub.address", "medbilling-hub.example.com:47800");
+            services.settings().put("hub.on", "true");
+            services.settings().setCounter(1, CounterRole.MAIN);
+            services.settings().put("counter.shop_key", ShopKey.generate());
+            stage.getScene().setRoot(new SettingsPane(services, control, findAt));
+            Theme.apply(stage.getScene(), true);
+            stage.setWidth(1366);
+            stage.setHeight(768);
+        });
+        assertThat(ScreenChecks.cutIn(List.of(lookup("#hubGroup").query()))).isEmpty();
+        assertThat(lookup("#hubToggle").queryAs(javafx.scene.control.CheckBox.class).getHeight())
+                .isGreaterThanOrEqualTo(2.75 * lookup("#hubToggle").queryAs(javafx.scene.control.CheckBox.class)
+                        .getFont().getSize() - 0.5);
     }
 
     @Test
