@@ -162,7 +162,7 @@ linked to the wrong medicine.
 To correct a batch's stock, choose the batch, then **Correct stock**. Type either the count found on the shelf
 (**New count**) or how many to remove (**Take off**), in packs or loose units as in billing (`2` or `15t`), and
 choose a reason. Each correction is kept under **History of this batch**, and reaches every
-counter.
+counter. Each line there says who made the correction, or **Not signed in** if nobody was signed in then.
 
 ## Typing a paper bill in
 
