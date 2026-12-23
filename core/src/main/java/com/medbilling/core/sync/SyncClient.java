@@ -58,7 +58,7 @@ public final class SyncClient {
     }
 
     /** The main counter could not be reached at all (as opposed to refusing). */
-    private static final class NotReachable extends Exception {
+    static final class NotReachable extends Exception {
     }
 
     /**
@@ -213,9 +213,14 @@ public final class SyncClient {
 
     private static byte[] post(HttpClient http, String address, String path, SecretKey key, String purpose,
             JsonObject body, Duration timeout) throws NotReachable {
+        return post(http, address, path, key, purpose, body.toString().getBytes(UTF_8), timeout);
+    }
+
+    /** Seals and sends the bytes, and opens the reply; a refusal comes back as a {@link SyncException}. */
+    static byte[] post(HttpClient http, String address, String path, SecretKey key, String purpose, byte[] plain,
+            Duration timeout) throws NotReachable {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://" + address + path)).timeout(timeout)
-                .POST(HttpRequest.BodyPublishers.ofByteArray(
-                        Sealed.seal(key, purpose, body.toString().getBytes(UTF_8))))
+                .POST(HttpRequest.BodyPublishers.ofByteArray(Sealed.seal(key, purpose, plain)))
                 .build();
         HttpResponse<byte[]> response;
         try {
@@ -236,7 +241,7 @@ public final class SyncClient {
         throw new SyncException(text.isBlank() ? "The main counter answered " + response.statusCode() : text);
     }
 
-    private static JsonObject json(byte[] bytes) {
+    static JsonObject json(byte[] bytes) {
         return JsonParser.parseString(new String(bytes, UTF_8)).getAsJsonObject();
     }
 
@@ -255,7 +260,7 @@ public final class SyncClient {
         });
     }
 
-    private static HttpClient newHttp() {
+    static HttpClient newHttp() {
         return HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).proxy(HttpClient.Builder.NO_PROXY).build();
     }
 }
