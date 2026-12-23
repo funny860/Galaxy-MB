@@ -1282,7 +1282,7 @@ public final class BillingPane extends BorderPane implements LineActions {
                 stock = new Label("Out of stock");
                 stock.getStyleClass().add("rx-tag");
             } else if (units % p.packSize() == 0) {
-                stock = new Label(units / p.packSize() + (units == p.packSize() ? " pack" : " packs") + " in stock");
+                stock = new Label(StockText.packs(units, p.packSize(), p.unit()) + " in stock");
                 stock.getStyleClass().add("muted");
             } else {
                 stock = new Label(units + " " + p.unit() + " in stock");
