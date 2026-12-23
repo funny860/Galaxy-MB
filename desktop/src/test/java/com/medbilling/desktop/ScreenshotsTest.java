@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.medbilling.core.TestData;
 import com.medbilling.core.billing.BillDraft;
 import com.medbilling.core.settings.CounterRole;
+import com.medbilling.core.staff.StaffRole;
 import com.medbilling.core.sync.CounterInfo;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
@@ -107,10 +108,46 @@ class ScreenshotsTest extends ApplicationTest {
         clickOn("#allowJoinToggle");
         interact(() -> lookup(".settings-scroll").queryAs(ScrollPane.class).setVvalue(1.0));
         save("counters");
-        assertThat(out.resolve("counters.png")).exists();
+
+        clickOn("#itemsNav");
+        clickOn(lookup("#itemsTable .table-row-cell").nth(0).queryAs(javafx.scene.Node.class));
+        save("items");
+        clickOn(lookup("#batchesTable .table-row-cell").nth(0).queryAs(javafx.scene.Node.class));
+        clickOn("#correctStockButton");
+        save("correct-stock");
+        clickOn("#cancelCorrectionButton");
+
+        clickOn("#stockinNav");
+        clickOn("#typeBillButton");
+        save("stock-in-typed");
+
+        clickOn("#billsNav");
+        clickOn("#dayEndViewButton");
+        save("day-end");
+        clickOn("#billsViewButton");
+
+        services.session().add("Asha", "2580", StaffRole.OWNER);   // logins on: the lock screen and the Lock button
+        services.session().add("Ravi", "1111", StaffRole.STAFF);
+        clickOn("#settingsNav");
+        interact(() -> lookup(".settings-scroll").queryAs(ScrollPane.class).setVvalue(1.0));
+        save("settings-staff");
+        clickOn("#lockButton");
+        save("lock-screen");
+        clickOn("Asha");
+        write("2580");
+        interact(() -> Theme.apply(scene, true));
+        clickOn("#billingNav");
+        save("billing-large-logins");
+        assertThat(out.resolve("billing-large-logins.png")).exists();
     }
 
     /** The window and any popup over it (suggestions, discounts), as the person sees them. */
+    private static void draw(Graphics2D g, Window w, double left, double top) {
+        BufferedImage picture = SwingFXUtils.fromFXImage(w.getScene().snapshot(null), null);
+        g.drawImage(picture, (int) Math.round(w.getX() + w.getScene().getX() - left),
+                (int) Math.round(w.getY() + w.getScene().getY() - top), null);
+    }
+
     private void save(String name) {
         WaitForAsyncUtils.waitForFxEvents();
         BufferedImage[] image = new BufferedImage[1];
@@ -119,10 +156,14 @@ class ScreenshotsTest extends ApplicationTest {
             Graphics2D g = base.createGraphics();
             double left = stage.getX() + scene.getX();
             double top = stage.getY() + scene.getY();
+            for (Window w : Window.getWindows()) {                 // dialogs, then popups over them
+                if (w != stage && !(w instanceof PopupWindow) && w.isShowing() && w.getScene() != null) {
+                    draw(g, w, left, top);
+                }
+            }
             for (Window w : Window.getWindows()) {
                 if (w instanceof PopupWindow && w.isShowing() && w.getScene() != null) {
-                    BufferedImage popup = SwingFXUtils.fromFXImage(w.getScene().snapshot(null), null);
-                    g.drawImage(popup, (int) Math.round(w.getX() - left), (int) Math.round(w.getY() - top), null);
+                    draw(g, w, left, top);
                 }
             }
             g.dispose();
