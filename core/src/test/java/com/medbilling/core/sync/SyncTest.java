@@ -13,6 +13,7 @@ import com.medbilling.core.settings.SettingsRepository;
 import com.medbilling.core.settings.ShopProfile;
 import com.medbilling.core.staff.Staff;
 import com.medbilling.core.staff.StaffRole;
+import com.medbilling.core.vision.CameraSetting;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -237,6 +238,20 @@ class SyncTest {
                 }
             });
             assertThat(drafts).isZero();
+        }
+    }
+
+    @Test
+    void aJoinedCounterStartsOnItsOwnCameraNotTheMainCounters() {
+        Path file = dir.resolve("copy.db");
+        try (Database copy = Database.open(file)) {
+            SettingsRepository s = new SettingsRepository(copy, CLOCK);
+            s.setCounter(1, CounterRole.MAIN);
+            CameraSetting.set(s, CameraSetting.NONE);          // the main counter has no webcam
+        }
+        SyncClient.prepareCopy(file, CLOCK, 2, "10.0.0.5:47800", "ABCD-EFGH-JKLM-NPQR");
+        try (Database copy = Database.open(file)) {
+            assertThat(CameraSetting.get(new SettingsRepository(copy, CLOCK))).isZero();   // camera 1
         }
     }
 
