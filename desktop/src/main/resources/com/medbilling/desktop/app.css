@@ -797,3 +797,59 @@
 .day-end-total {
     -fx-font-size: 1.5em;
 }
+
+/* Logins: Lock on the rail, and the lock screen */
+.lock-name {
+    -fx-font-size: 0.6875em;
+    -fx-text-fill: -mb-muted;
+}
+
+.lock-screen {
+    -fx-background-color: -mb-foil;
+    -fx-padding: 2em;
+}
+
+.lock-card {
+    -fx-padding: 2em;
+}
+
+.lock-who {
+    -fx-pref-width: 30em;
+    -fx-min-width: 16em;
+}
+
+.lock-people-scroll, .lock-people-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.lock-person {
+    -fx-min-height: 3.5em;
+    -fx-min-width: 8em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 1.125em;
+}
+
+.lock-person:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+}
+
+.lock-pin {
+    -fx-min-width: 15em;
+}
+
+.pin-field {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 1.5em;
+    -fx-alignment: center;
+    -fx-max-width: 7em;
+}
+
+.pin-key {
+    -fx-min-width: 4.5em;
+    -fx-min-height: 3.25em;
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 1.25em;
+}

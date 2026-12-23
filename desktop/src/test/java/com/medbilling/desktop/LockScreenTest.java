@@ -1,0 +1,142 @@
+package com.medbilling.desktop;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.medbilling.core.TestData;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRole;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Labeled;
+import javafx.scene.input.KeyCode;
+import javafx.scene.text.Text;
+import javafx.stage.Stage;
+import org.junit.jupiter.api.Test;
+import org.testfx.framework.junit5.ApplicationTest;
+import org.testfx.util.WaitForAsyncUtils;
+
+class LockScreenTest extends ApplicationTest {
+    private Services services;
+    private Stage stage;
+    private MainView view;
+
+    @Override
+    public void start(Stage stage) {
+        this.stage = stage;
+        services = Services.create(TestData.seededDb(), TestData.CLOCK, new FakePrintGateway(), Runnable::run);
+        Theme.loadFonts();
+        stage.setScene(new Scene(new javafx.scene.layout.Pane(), 1366, 768));
+        Theme.apply(stage.getScene(), false);
+        stage.show();
+    }
+
+    /** Builds the window as the app does at start, over the shop as it is now. */
+    private void open() {
+        interact(() -> {
+            view = MedBillingApp.buildMainView(services, new FakeCounterControl(),
+                    new InetSocketAddress(InetAddress.getLoopbackAddress(), 9));
+            stage.getScene().setRoot(view);
+            Theme.apply(stage.getScene(), stage.getScene().getRoot().getStyleClass().contains("large-text"));
+        });
+    }
+
+    private boolean showing(String selector) {
+        return lookup(selector).tryQuery().map(Node::isVisible).orElse(false);
+    }
+
+    @Test
+    void lockScreenAppearsOnlyOnceAnOwnerExists() {
+        open();
+        assertThat(showing("#lockScreen")).isFalse();
+        assertThat(showing("#lockButton")).isFalse();
+        interact(() -> services.session().add("Asha", "2580", StaffRole.OWNER));
+        assertThat(showing("#lockButton")).isTrue();
+        assertThat(lookup("#lockButton").queryLabeled().getAccessibleText()).isEqualTo("Lock. Asha is signed in.");
+        clickOn("#lockButton");
+        assertThat(showing("#lockScreen")).isTrue();
+        assertThat(showing("#rail")).isFalse();
+        assertThat(services.session().current()).isEmpty();
+    }
+
+    @Test
+    void signingInTakesTheRightPinFromTheKeypad() {
+        Staff asha = services.session().add("Asha", "2580", StaffRole.OWNER);
+        services.session().lock();
+        open();
+        assertThat(showing("#lockScreen")).isTrue();
+        clickOn("Asha");
+        for (String d : new String[] {"1", "1", "1", "1"}) {
+            clickOn("#pinKey" + d);
+        }
+        assertThat(lookup("#lockMessage").queryLabeled().getText()).isEqualTo("Wrong PIN. Try again.");
+        assertThat(lookup("#pinField").queryTextInputControl().getText()).isEmpty();
+        assertThat(showing("#lockScreen")).isTrue();
+        for (String d : new String[] {"2", "5", "8", "0"}) {
+            clickOn("#pinKey" + d);
+        }
+        assertThat(showing("#lockScreen")).isFalse();
+        assertThat(showing("#rail")).isTrue();
+        assertThat(services.session().current()).contains(asha);
+    }
+
+    @Test
+    void staffCannotOpenSettings() {
+        services.session().add("Asha", "2580", StaffRole.OWNER);
+        Staff ravi = services.session().add("Ravi", "1111", StaffRole.STAFF);
+        services.session().lock();
+        open();
+        clickOn("Ravi");
+        write("1111");
+        assertThat(services.session().current()).contains(ravi);
+        assertThat(showing("#settingsNav")).isFalse();
+        type(KeyCode.F9);
+        assertThat(view.currentScreen()).isEqualTo("billing");
+        assertThat(showing("#billsNav")).isTrue();
+        clickOn("#lockButton");
+        clickOn("Asha");
+        write("2580");
+        assertThat(showing("#settingsNav")).isTrue();
+        type(KeyCode.F9);
+        assertThat(view.currentScreen()).isEqualTo("settings");
+    }
+
+    @Test
+    void lockScreenFitsWithLargeText() {
+        for (String name : List.of("Asha Lakshmi Narayanan", "Ravi", "Mohan", "Sita", "Abdul Rahman", "Priya")) {
+            services.session().add(name, "2580", name.equals("Ravi") ? StaffRole.OWNER : StaffRole.STAFF);
+        }
+        services.session().lock();
+        interact(() -> Theme.apply(stage.getScene(), true));
+        open();
+        clickOn("Asha Lakshmi Narayanan");
+        assertThat(cutIn("#lockScreen")).isEmpty();
+        Node signIn = lookup("#pinKey0").query();
+        assertThat(signIn.localToScene(signIn.getBoundsInLocal()).getMaxY())
+                .isLessThanOrEqualTo(stage.getScene().getHeight());
+    }
+
+    private List<String> cutIn(String selector) {
+        WaitForAsyncUtils.waitForFxEvents();
+        List<String> cut = new ArrayList<>();
+        interact(() -> walk(lookup(selector).query(), cut));
+        return cut;
+    }
+
+    private static void walk(Node node, List<String> cut) {
+        if (!node.isVisible()) {
+            return;
+        }
+        if (node instanceof Labeled l && l.getText() != null && !l.getText().isEmpty()
+                && l.lookup(".text") instanceof Text drawn && !drawn.getText().equals(l.getText())) {
+            cut.add(l.getText() + " -> " + drawn.getText());
+        }
+        if (node instanceof Parent parent) {
+            parent.getChildrenUnmodifiable().forEach(child -> walk(child, cut));
+        }
+    }
+}
