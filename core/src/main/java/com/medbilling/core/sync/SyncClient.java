@@ -101,7 +101,8 @@ public final class SyncClient {
 
     /**
      * Turns the main counter's copy, in its file, into this counter: no open bills, none of the main's printer,
-     * display, counter, sync or camera settings, and this counter's number, role, main address, key and log position.
+     * display, counter, sync, camera or shop hub settings, and this counter's number, role, main address, key and log
+     * position.
      */
     static void prepareCopy(Path file, Clock clock, int number, String mainAddress, String keyText) {
         try (Database copy = Database.open(file)) {
@@ -114,7 +115,8 @@ public final class SyncClient {
                     s.executeUpdate();
                 }
                 try (PreparedStatement s = c.prepareStatement("DELETE FROM settings WHERE key LIKE 'printer.%' "
-                        + "OR key LIKE 'ui.%' OR key LIKE 'counter.%' OR key LIKE 'sync.%' OR key LIKE 'camera.%'")) {
+                        + "OR key LIKE 'ui.%' OR key LIKE 'counter.%' OR key LIKE 'sync.%' OR key LIKE 'camera.%' "
+                        + "OR key LIKE 'hub.%'")) {
                     s.executeUpdate();
                 }
                 settings.setCounter(number, CounterRole.JOINED);
