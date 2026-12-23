@@ -15,6 +15,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Base64;
 import java.util.Comparator;
 import java.util.Optional;
 
@@ -97,6 +98,11 @@ public final class ChangeApplier {
                             }
                         }
                     }
+                }
+                case "pack-photo" -> {
+                    JsonObject b = object(change);
+                    update(c, "INSERT OR IGNORE INTO pack_photos (id, product_id, jpeg, created_at) "
+                            + "VALUES (?, ?, ?, ?)", text(b, "id"), text(b, "productId"), Base64.getDecoder().decode(text(b, "jpeg")), at);
                 }
                 default -> throw new IllegalArgumentException("Unknown change kind " + change.kind());
             }

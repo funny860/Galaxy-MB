@@ -17,10 +17,10 @@ class DatabaseTest {
     @Test
     void freshFileGetsSchemaAndAllTables() {
         try (Database db = Database.open(dir.resolve("m.db"))) {
-            assertThat(db.schemaVersion()).isEqualTo(1);
+            assertThat(db.schemaVersion()).isEqualTo(2);
             assertThat(tableNames(db)).contains("products", "barcodes", "batches", "customers", "purchases",
                     "purchase_lines", "bills", "bill_lines", "drafts", "draft_lines", "settings", "sequences",
-                    "changes", "counters");
+                    "changes", "counters", "pack_photos");
         }
     }
 
@@ -30,7 +30,7 @@ class DatabaseTest {
             db.inTransaction(c -> c.createStatement().executeUpdate("INSERT INTO settings VALUES ('k','v')"));
         }
         try (Database db = Database.open(dir.resolve("m.db"))) {
-            assertThat(db.schemaVersion()).isEqualTo(1);
+            assertThat(db.schemaVersion()).isEqualTo(2);
             assertThat(count(db, "settings")).isEqualTo(1);
         }
     }
