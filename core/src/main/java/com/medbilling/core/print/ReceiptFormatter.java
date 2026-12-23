@@ -65,6 +65,10 @@ public final class ReceiptFormatter {
             out.add(lr("Round off", totals.roundOff().toPlainString(), w));
         }
         out.add(lr("TOTAL Rs.", totals.payable().toPlainString(), w));
+        out.add(cut("Paid by " + bill.paymentMode().label(), w));
+        if (!bill.billedBy().isBlank()) {
+            out.add(cut("Billed by " + bill.billedBy(), w));
+        }
         out.add(dashes);
         for (GstSlab slab : totals.gstSlabs()) {
             out.add(cut("GST " + Percent.format(slab.gstBasisPoints()) + "% Tx " + slab.taxable().toPlainString()
