@@ -14,6 +14,7 @@ import com.medbilling.core.stockin.ParsedInvoice;
 import com.medbilling.core.stockin.PreviewLine;
 import com.medbilling.core.stockin.RowError;
 import com.medbilling.core.stockin.StockInPreview;
+import com.medbilling.core.stockin.TypedInvoice;
 import java.io.File;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -52,7 +53,10 @@ import javafx.stage.FileChooser;
 import javafx.util.StringConverter;
 import org.kordamp.ikonli.feather.Feather;
 
-/** Stock in from a distributor's invoice file: check it, fix new items' details, import, print stickers. */
+/**
+ * Stock in from a distributor's invoice, from a file or typed in row by row: check it, fix new items' details, import,
+ * print stickers. Typed rows go through the same parser, preview and import as a file's.
+ */
 public final class StockInPane extends BorderPane {
     private static final String DROP_TEXT = "Drop the distributor's invoice file (CSV or Excel) here";
 
@@ -68,6 +72,22 @@ public final class StockInPane extends BorderPane {
     private final Button importButton = new Button("Import");
     private final Button printStickersButton = new Button("Print stickers");
     private final Label stockInMessage = new Label();
+    private final Button typeBillButton = new Button("Type the bill");
+    private final VBox typedForm = new VBox(10);
+    private final TextField typedName = new TextField();
+    private final TextField typedPack = new TextField();
+    private final TextField typedBatch = new TextField();
+    private final TextField typedExpiry = new TextField();
+    private final TextField typedQty = new TextField();
+    private final TextField typedFree = new TextField();
+    private final TextField typedMrp = new TextField();
+    private final TextField typedRate = new TextField();
+    private final TextField typedGst = new TextField();
+    private final TextField typedHsn = new TextField();
+    private final Label typedRowMessage = new Label();
+    private final Button removeRowButton = new Button("Remove row");
+    private final TypedInvoice typed = new TypedInvoice();
+    private boolean typing;
 
     /** Details typed for items, by name and pack, kept when the preview is rebuilt. */
     private final Map<String, Product> edits = new HashMap<>();
@@ -109,6 +129,7 @@ public final class StockInPane extends BorderPane {
         invoiceDatePicker.valueProperty().addListener((o, a, b) -> rebuild());
 
         buildDropZone();
+        buildTypedForm();
 
         errorsList.setId("errorsList");
         errorsList.getStyleClass().add("errors-list");
@@ -133,18 +154,19 @@ public final class StockInPane extends BorderPane {
         stockInMessage.setWrapText(true);
         HBox.setHgrow(stockInMessage, Priority.ALWAYS);
         stockInMessage.setMaxWidth(Double.MAX_VALUE);
-        HBox bottom = new HBox(12, importButton, printStickersButton, stockInMessage);
+        HBox bottom = new HBox(12, importButton, removeRowButton, printStickersButton, stockInMessage);
         bottom.setAlignment(Pos.CENTER_LEFT);
 
         Label title = new Label("Stock in");
         title.getStyleClass().add("title");
-        VBox sheet = new VBox(12, title, fields, dropZone, errorsList, previewTable, bottom);
+        VBox sheet = new VBox(12, title, fields, dropZone, typedForm, errorsList, previewTable, bottom);
         sheet.getStyleClass().add("sheet");
         setCenter(sheet);
     }
 
     /** Reads an invoice file and shows what it would add. */
     public void loadFile(Path path) {
+        showTyping(false);
         file = path;
         edits.clear();
         parsed = InvoiceFiles.read(path);
@@ -187,7 +209,13 @@ public final class StockInPane extends BorderPane {
         chooseFileButton.setOnAction(e -> chooseFile());
         Region spacer = new Region();
         HBox.setHgrow(spacer, Priority.ALWAYS);
-        dropZone.getChildren().addAll(Icons.of(Feather.UPLOAD), dropLabel, spacer, chooseFileButton);
+        typeBillButton.setId("typeBillButton");
+        typeBillButton.setGraphic(Icons.of(Feather.EDIT_3));
+        typeBillButton.setMinWidth(Region.USE_PREF_SIZE);
+        typeBillButton.setOnAction(e -> typeTheBill());
+        chooseFileButton.setMinWidth(Region.USE_PREF_SIZE);
+        dropLabel.setWrapText(true);
+        dropZone.getChildren().addAll(Icons.of(Feather.UPLOAD), dropLabel, spacer, chooseFileButton, typeBillButton);
         dropZone.setMinHeight(96);
 
         dropZone.setOnDragOver(e -> {
@@ -391,6 +419,10 @@ public final class StockInPane extends BorderPane {
     private void clearInvoice() {
         file = null;
         parsed = null;
+        if (typing) {
+            typed.clear();        // the typed bill is in; a file's import leaves typed rows for later
+        }
+        showTyping(false);
         edits.clear();
         distributorField.clear();
         invoiceNoField.clear();
@@ -398,6 +430,133 @@ public final class StockInPane extends BorderPane {
         dropLabel.setText(DROP_TEXT);
         dropZone.setMinHeight(96);
         rebuild();
+    }
+
+    // ---------------------------------------------------------------- typing the bill in
+
+    private void buildTypedForm() {
+        typedForm.setId("typedForm");
+        typedForm.getStyleClass().add("typed-form");
+        Object[][] fields = {
+            {typedName, "typedName", "Item name", "As on the invoice", "typed-name"},
+            {typedPack, "typedPack", "Pack", "1x10", "typed-pack"},
+            {typedBatch, "typedBatch", "Batch", "", "typed-batch"},
+            {typedExpiry, "typedExpiry", "Expiry", "MM/YY", "typed-expiry"},
+            {typedQty, "typedQty", "Qty", "Packs", "typed-qty"},
+            {typedFree, "typedFree", "Free", "", "typed-free"},
+            {typedMrp, "typedMrp", "MRP", "\u20b9", "typed-mrp"},
+            {typedRate, "typedRate", "Rate", "\u20b9", "typed-rate"},
+            {typedGst, "typedGst", "GST %", "", "typed-gst"},
+            {typedHsn, "typedHsn", "HSN", "", "typed-hsn"}};
+        HBox first = new HBox(10);
+        HBox second = new HBox(10);
+        for (int i = 0; i < fields.length; i++) {
+            TextField f = (TextField) fields[i][0];
+            f.setId((String) fields[i][1]);
+            f.setPromptText((String) fields[i][3]);
+            f.getStyleClass().add((String) fields[i][4]);
+            f.setOnAction(e -> addTypedRow());
+            VBox box = labelled((String) fields[i][2], f);
+            if (f == typedName) {
+                HBox.setHgrow(box, Priority.ALWAYS);
+            }
+            (i < 4 ? first : second).getChildren().add(box);
+        }
+        Button useFileButton = new Button("Use a file instead");
+        useFileButton.setId("useFileButton");
+        useFileButton.setGraphic(Icons.of(Feather.FOLDER));
+        useFileButton.setMinWidth(Region.USE_PREF_SIZE);
+        useFileButton.setOnAction(e -> useFile());
+        first.getChildren().add(useFileButton);
+        first.setAlignment(Pos.BOTTOM_LEFT);
+        Button addRowButton = new Button("Add row");
+        addRowButton.setId("addRowButton");
+        addRowButton.getStyleClass().add("primary");
+        addRowButton.setGraphic(Icons.of(Feather.PLUS));
+        addRowButton.setMinWidth(Region.USE_PREF_SIZE);
+        addRowButton.setOnAction(e -> addTypedRow());
+        VBox addBox = new VBox(addRowButton);
+        addBox.setAlignment(Pos.BOTTOM_LEFT);
+        second.getChildren().add(addBox);
+        second.setAlignment(Pos.BOTTOM_LEFT);
+
+        typedRowMessage.setId("typedRowMessage");
+        typedRowMessage.setWrapText(true);
+        typedRowMessage.setMaxWidth(Double.MAX_VALUE);
+        typedRowMessage.managedProperty().bind(typedRowMessage.textProperty().isNotEmpty());
+        typedRowMessage.visibleProperty().bind(typedRowMessage.textProperty().isNotEmpty());
+        removeRowButton.setId("removeRowButton");
+        removeRowButton.setGraphic(Icons.of(Feather.TRASH_2));
+        removeRowButton.setMinWidth(Region.USE_PREF_SIZE);
+        removeRowButton.setOnAction(e -> removeTypedRow());
+        removeRowButton.disableProperty().bind(previewTable.getSelectionModel().selectedItemProperty().isNull());
+        removeRowButton.setVisible(false);
+        removeRowButton.setManaged(false);
+        typedForm.getChildren().addAll(first, second, typedRowMessage);
+        typedForm.setVisible(false);
+        typedForm.setManaged(false);
+    }
+
+    /** Shows the form for typing the invoice in; rows typed earlier are kept. */
+    private void typeTheBill() {
+        file = null;
+        edits.clear();
+        clearMessage();
+        hideStickerButton();
+        dropLabel.setText(DROP_TEXT);
+        showTyping(true);
+        parsed = typed.parsed();
+        rebuild();
+        typedName.requestFocus();
+    }
+
+    /** Back to dropping a file; the typed rows stay for later. */
+    private void useFile() {
+        showTyping(false);
+        parsed = null;
+        rebuild();
+    }
+
+    private void addTypedRow() {
+        TypedInvoice.Row row = new TypedInvoice.Row(typedName.getText(), typedPack.getText(), typedBatch.getText(),
+                typedExpiry.getText(), typedQty.getText(), typedFree.getText(), typedMrp.getText(),
+                typedRate.getText(), typedGst.getText(), typedHsn.getText());
+        Optional<RowError> error = typed.add(row);
+        if (error.isPresent()) {
+            typedRowMessage.setText(error.get().display());
+            typedRowMessage.getStyleClass().removeAll("message", "error");
+            typedRowMessage.getStyleClass().addAll("message", "error");
+            return;
+        }
+        typedRowMessage.setText("");
+        typedRowMessage.getStyleClass().removeAll("message", "error");
+        for (TextField f : List.of(typedName, typedPack, typedBatch, typedExpiry, typedQty, typedFree, typedMrp,
+                typedRate, typedGst, typedHsn)) {
+            f.clear();
+        }
+        parsed = typed.parsed();
+        rebuild();
+        typedName.requestFocus();
+    }
+
+    private void removeTypedRow() {
+        PreviewLine line = previewTable.getSelectionModel().getSelectedItem();
+        if (!typing || line == null) {
+            return;
+        }
+        typed.remove(line.row().rowNumber());
+        parsed = typed.parsed();
+        rebuild();
+    }
+
+    private void showTyping(boolean on) {
+        typing = on;
+        typedForm.setVisible(on);
+        typedForm.setManaged(on);
+        dropZone.setVisible(!on);
+        dropZone.setManaged(!on);
+        removeRowButton.setVisible(on);
+        removeRowButton.setManaged(on);
     }
 
     // ---------------------------------------------------------------- files

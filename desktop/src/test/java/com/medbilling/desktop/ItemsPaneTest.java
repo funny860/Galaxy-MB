@@ -15,24 +15,18 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
-import javafx.geometry.Bounds;
 import javafx.scene.Node;
-import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.ComboBox;
-import javafx.scene.control.Control;
 import javafx.scene.control.Labeled;
 import javafx.scene.control.ScrollPane;
-import javafx.scene.control.TableCell;
 import javafx.scene.control.TableView;
 import javafx.scene.control.TextInputControl;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.input.KeyCode;
-import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
 import org.testfx.framework.junit5.ApplicationTest;
-import org.testfx.util.WaitForAsyncUtils;
 
 class ItemsPaneTest extends ApplicationTest {
     private Services services;
@@ -61,6 +55,13 @@ class ItemsPaneTest extends ApplicationTest {
 
     private void choose(Product p) {
         interact(() -> pane.select(p.id()));
+    }
+
+    /** The table's row showing item {@code index}: rows are not kept in order among the table's nodes. */
+    private Node row(String table, int index) {
+        return lookup(table + " .table-row-cell").queryAll().stream()
+                .filter(n -> n.isVisible() && ((javafx.scene.control.TableRow<?>) n).getIndex() == index)
+                .findFirst().orElseThrow();
     }
 
     /** Replaces a field's text, as a person selecting it all and typing would. */
@@ -98,7 +99,7 @@ class ItemsPaneTest extends ApplicationTest {
 
     @Test
     void editingSavesTheDetailsButNotTheNameOrPack() {
-        clickOn(lookup("#itemsTable .table-row-cell").nth(2).queryAs(Node.class));       // DOLO
+        clickOn(row("#itemsTable", 2));       // DOLO
         assertThat(lookup("#itemName").queryLabeled().getText()).isEqualTo("DOLO 650 TAB");
         assertThat((Object) lookup("#itemName").query()).isNotInstanceOf(TextInputControl.class);
         assertThat(lookup("#saveItemButton").queryButton().isDisabled()).isTrue();
@@ -142,7 +143,7 @@ class ItemsPaneTest extends ApplicationTest {
     @Test
     void correctingStockTakesItOffWithAReasonAndKeepsTheHistory() {
         choose(DOLO);
-        clickOn(lookup("#batchesTable .table-row-cell").nth(1).queryAs(Node.class));       // DL1, 140 (Exp 08/27)
+        clickOn(row("#batchesTable", 1));       // DL1, 140 (Exp 08/27)
         clickOn("#correctStockButton");
         clickOn("#takeOffMode");
         clickOn("#correctionQty").write("2");
@@ -170,7 +171,7 @@ class ItemsPaneTest extends ApplicationTest {
     @Test
     void aCorrectionMistakeKeepsTheWindowOpenAndSaysWhy() {
         choose(DOLO);
-        clickOn(lookup("#batchesTable .table-row-cell").nth(1).queryAs(Node.class));
+        clickOn(row("#batchesTable", 1));
         clickOn("#correctStockButton");
         clickOn("#takeOffMode");
         clickOn("#correctionQty").write("2");
@@ -225,43 +226,7 @@ class ItemsPaneTest extends ApplicationTest {
         assertThat(lookup("#itemsTable").tryQuery()).isPresent();
     }
 
-    /** As in BillingPaneTest: text drawn shorter than it is, past its cell's edge, or wider than its box. */
     private List<String> cutIn(String selector) {
-        WaitForAsyncUtils.waitForFxEvents();
-        List<String> cut = new ArrayList<>();
-        interact(() -> lookup(selector).queryAll().forEach(n -> walk(n, null, cut)));
-        return cut;
-    }
-
-    private static void walk(Node node, Bounds cell, List<String> cut) {
-        if (!node.isVisible()) {
-            return;
-        }
-        if (node instanceof TableCell<?, ?> c && c.getTableColumn() != null) {
-            cell = c.localToScene(c.getLayoutBounds());
-        }
-        if (node instanceof Labeled l && l.getText() != null && !l.getText().isEmpty()
-                && l.lookup(".text") instanceof Text drawn && !drawn.getText().equals(l.getText())) {
-            cut.add(l.getText() + " -> " + drawn.getText());
-        }
-        if (node instanceof TextInputControl field && !field.getText().isEmpty()) {
-            Text text = new Text(field.getText());
-            text.setFont(field.getFont());
-            double room = field.getWidth() - field.snappedLeftInset() - field.snappedRightInset();
-            if (text.getLayoutBounds().getWidth() > room + 0.5) {
-                cut.add(field.getText() + " doesn't fit");
-            }
-        }
-        if (cell != null && node instanceof Control control && !(control instanceof TableCell)) {
-            Bounds own = control.localToScene(control.getLayoutBounds());
-            if (own.getMinX() < cell.getMinX() - 0.5 || own.getMaxX() > cell.getMaxX() + 0.5) {
-                cut.add((control instanceof Labeled l ? l.getText() : control.getStyleClass().toString())
-                        + " past edge");
-            }
-        }
-        if (node instanceof Parent parent) {
-            Bounds inCell = cell;
-            parent.getChildrenUnmodifiable().forEach(child -> walk(child, inCell, cut));
-        }
+        return ScreenChecks.cutIn(new ArrayList<>(lookup(selector).queryAll()));
     }
 }

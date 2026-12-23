@@ -833,3 +833,65 @@
     -fx-background-color: -mb-foil;
     -fx-pref-width: 34em;
 }
+
+/* Stock in: typing the bill in */
+
+.typed-form {
+    -fx-border-color: -mb-line;
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-padding: 0.75em 1em;
+}
+
+.typed-name {
+    -fx-pref-width: 14em;
+}
+
+.typed-pack {
+    -fx-pref-width: 6em;
+}
+
+.typed-batch {
+    -fx-pref-width: 7em;
+}
+
+.typed-mrp, .typed-rate, .typed-hsn {
+    -fx-pref-width: 6.5em;
+}
+
+/* The preview gives way to the form and the errors, so Import stays on screen. */
+.stock-in-pane .table-view {
+    -fx-min-height: 6em;
+}
+
+.typed-expiry, .typed-qty {
+    -fx-pref-width: 5.5em;
+}
+
+.typed-free, .typed-gst {
+    -fx-pref-width: 4.5em;
+}
+
+/* A chosen filter, mode or reason reads as chosen. */
+.items-filters .toggle-button:selected, .correct-stock-dialog .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.item-detail .combo-box {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+}
+
+.item-detail .combo-box > .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 0 0.75em;
+}
+
+.stock-in-pane .column-header .label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-muted;
+}
