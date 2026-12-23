@@ -186,7 +186,8 @@ Not done yet:
   install, and changes it had not sent are lost.
 - A counter that joined the main counter can't move to the hub; to use it away from the shop, join the hub from a
   fresh install.
-- A shop whose data is over 512 MB can't fill a hub yet.
+- A shop whose data is over 512 MB, or takes more than 20 minutes to upload, can't fill a hub yet. The server needs
+  about three times the size of the shop's data in memory while it is filled.
 - The hub has been tried on one machine only, not yet on a real server on the internet.
 
 ## Camera

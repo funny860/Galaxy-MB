@@ -18,4 +18,6 @@ FROM eclipse-temurin:21-jre
 COPY --from=build /src/desktop/target/dist/medbilling.jar /opt/medbilling/medbilling.jar
 VOLUME /var/lib/medbilling
 EXPOSE 47800
-ENTRYPOINT ["java", "-jar", "/opt/medbilling/medbilling.jar", "--hub", "--port", "47800", "--data", "/var/lib/medbilling"]
+# the first copy of the shop is held in memory while it arrives: let Java use most of the server's memory
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/opt/medbilling/medbilling.jar", \
+    "--hub", "--port", "47800", "--data", "/var/lib/medbilling"]
