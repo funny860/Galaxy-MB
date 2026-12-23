@@ -1,6 +1,7 @@
 package com.medbilling.desktop;
 
 import com.medbilling.core.catalog.Product;
+import com.medbilling.core.report.DayEnd;
 import com.medbilling.core.stock.Batch;
 import com.medbilling.core.stock.CorrectionReason;
 import com.medbilling.core.stock.Expiry;
@@ -132,7 +133,7 @@ final class CorrectStockDialog extends VBox {
             String note = c.note().isEmpty() ? "" : " \u00b7 " + c.note();
             Label line = new Label(c.createdAt().format(WHEN).replace("AM", "am").replace("PM", "pm") + " \u00b7 "
                     + c.reason().label() + " \u00b7 " + units(c.unitsBefore()) + " \u2192 " + units(c.unitsAfter())
-                    + note);
+                    + " \u00b7 " + (c.madeBy().isEmpty() ? DayEnd.NOBODY : "by " + c.madeBy()) + note);
             line.setWrapText(true);
             historyBox.getChildren().add(line);
         }
