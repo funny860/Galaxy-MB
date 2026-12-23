@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>com.medbilling</groupId>
+    <artifactId>medbilling-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+  </parent>
+
+  <artifactId>desktop</artifactId>
+  <name>MedBilling desktop</name>
+
+  <properties>
+    <!-- OpenCV natives the jar leaves out: a profile below picks the other operating systems' folders. -->
+    <opencv.natives.skip1>nu/pattern/opencv/none/**</opencv.natives.skip1>
+    <opencv.natives.skip2>nu/pattern/opencv/none/**</opencv.natives.skip2>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>com.medbilling</groupId>
+      <artifactId>core</artifactId>
+      <version>${project.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.openjfx</groupId>
+      <artifactId>javafx-controls</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.kordamp.ikonli</groupId>
+      <artifactId>ikonli-javafx</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.kordamp.ikonli</groupId>
+      <artifactId>ikonli-feather-pack</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>com.medbilling</groupId>
+      <artifactId>core</artifactId>
+      <version>${project.version}</version>
+      <type>test-jar</type>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.testfx</groupId>
+      <artifactId>testfx-junit5</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.openjfx</groupId>
+      <artifactId>javafx-swing</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <argLine>-Dtestfx.robot=glass -Dprism.order=sw</argLine>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <executions>
+          <execution>
+            <phase>package</phase>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <configuration>
+              <outputFile>${project.build.directory}/dist/medbilling.jar</outputFile>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <transformers>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                  <mainClass>com.medbilling.desktop.Main</mainClass>
+                  <manifestEntries>
+                    <Multi-Release>true</Multi-Release>
+                  </manifestEntries>
+                </transformer>
+                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+              </transformers>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/*/module-info.class</exclude>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                    <exclude>META-INF/MANIFEST.MF</exclude>
+                  </excludes>
+                </filter>
+                <filter>
+                  <!-- Only the 64-bit Intel/AMD natives for the OS being built on: 32-bit and ARM ones never. -->
+                  <artifact>org.openpnp:opencv</artifact>
+                  <excludes>
+                    <exclude>nu/pattern/opencv/*/x86_32/**</exclude>
+                    <exclude>nu/pattern/opencv/*/ARMv7/**</exclude>
+                    <exclude>nu/pattern/opencv/*/ARMv8/**</exclude>
+                    <exclude>${opencv.natives.skip1}</exclude>
+                    <exclude>${opencv.natives.skip2}</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <profile>
+      <id>opencv-windows</id>
+      <activation>
+        <os>
+          <family>windows</family>
+        </os>
+      </activation>
+      <properties>
+        <opencv.natives.skip1>nu/pattern/opencv/linux/**</opencv.natives.skip1>
+        <opencv.natives.skip2>nu/pattern/opencv/osx/**</opencv.natives.skip2>
+      </properties>
+    </profile>
+    <profile>
+      <id>opencv-mac</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <properties>
+        <opencv.natives.skip1>nu/pattern/opencv/linux/**</opencv.natives.skip1>
+        <opencv.natives.skip2>nu/pattern/opencv/windows/**</opencv.natives.skip2>
+      </properties>
+    </profile>
+    <profile>
+      <id>opencv-linux</id>
+      <activation>
+        <os>
+          <!-- unix alone would also match a Mac -->
+          <family>unix</family>
+          <name>linux</name>
+        </os>
+      </activation>
+      <properties>
+        <opencv.natives.skip1>nu/pattern/opencv/osx/**</opencv.natives.skip1>
+        <opencv.natives.skip2>nu/pattern/opencv/windows/**</opencv.natives.skip2>
+      </properties>
+    </profile>
+  </profiles>
+</project>

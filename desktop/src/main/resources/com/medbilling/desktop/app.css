@@ -1,0 +1,1106 @@
+/* MedBilling look. Every colour, font and size lives here; Java only sets style classes. */
+
+.root {
+    -mb-foil: #E8EDEB;
+    -mb-sheet: #FFFFFF;
+    -mb-ink: #1D2B27;
+    -mb-muted: #56665F;
+    -mb-line: #D2DBD7;
+    -mb-green: #0B7A4B;
+    -mb-green-dark: #08603A;
+    -mb-green-tint: #E3F2EA;
+    -mb-red: #B3261E;
+    -mb-red-tint: #FBE9E7;
+    -mb-amber: #8A5A00;
+    -mb-amber-tint: #FFF3D6;
+
+    -fx-font-family: "Atkinson Hyperlegible Next";
+    -fx-font-size: 16px;
+    -fx-background-color: -mb-foil;
+    -fx-text-fill: -mb-ink;
+    -fx-focus-color: -mb-green;
+    -fx-faint-focus-color: transparent;
+    -fx-accent: -mb-green;
+    -fx-base: #F4F7F6;
+    -fx-text-base-color: -mb-ink;
+    -fx-text-background-color: -mb-ink;
+}
+
+.root.large-text {
+    -fx-font-size: 20px;
+}
+
+/* Text */
+
+.label, .text {
+    -fx-text-fill: -mb-ink;
+}
+
+.muted {
+    -fx-text-fill: -mb-muted;
+}
+
+.semibold {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.title {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 1.375em;
+}
+
+.item-name {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 1.0625em;
+}
+
+.amount-due {
+    -fx-font-size: 2.5em;
+}
+
+/* Controls: large enough for a finger */
+
+.button, .toggle-button, .text-field, .combo-box, .date-picker, .spinner {
+    -fx-min-height: 2.75em;
+    -fx-background-radius: 0.5em;
+}
+
+.button, .toggle-button {
+    -fx-padding: 0 1em;
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-text-fill: -mb-ink;
+    -fx-cursor: hand;
+}
+
+.button:hover, .toggle-button:hover {
+    -fx-background-color: -mb-green, -mb-sheet;
+}
+
+.button:focused, .toggle-button:focused, .text-field:focused {
+    -fx-background-color: -mb-green, -mb-sheet;
+    -fx-background-insets: 0, 2;
+}
+
+.button:disabled {
+    -fx-opacity: 0.45;
+}
+
+.text-field {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-padding: 0 0.75em;
+    -fx-prompt-text-fill: -mb-muted;
+}
+
+.primary {
+    -fx-background-color: -mb-green;
+    -fx-background-insets: 0;
+    -fx-text-fill: white;
+    -fx-font-family: "Atkinson Hyperlegible Next";
+    -fx-font-weight: bold;
+}
+
+.primary:hover, .primary:focused {
+    -fx-background-color: -mb-green-dark;
+    -fx-background-insets: 0;
+}
+
+.primary .icon {
+    -fx-icon-color: white;
+    -fx-fill: white;
+}
+
+.danger {
+    -fx-background-color: -mb-red, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-text-fill: -mb-red;
+}
+
+.danger:hover, .danger:focused {
+    -fx-background-color: -mb-red, -mb-red-tint;
+}
+
+.danger .icon {
+    -fx-icon-color: -mb-red;
+    -fx-fill: -mb-red;
+}
+
+/* Rail */
+
+.rail {
+    -fx-background-color: -mb-sheet;
+    -fx-border-color: transparent -mb-line transparent transparent;
+    -fx-padding: 1em 0.625em;
+    -fx-spacing: 0.375em;
+    -fx-alignment: top-center;
+    -fx-pref-width: 7em;
+    -fx-min-width: 7em;
+}
+
+.logo {
+    -fx-background-color: -mb-green;
+    -fx-background-radius: 0.75em;
+    -fx-min-width: 3em;
+    -fx-min-height: 3em;
+    -fx-max-width: 3em;
+    -fx-max-height: 3em;
+}
+
+.logo-cross {
+    -fx-fill: white;
+}
+
+.rail-button {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-background-radius: 0.75em;
+    -fx-padding: 0.5em 0.25em;
+    -fx-min-width: 5.75em;
+    -fx-pref-width: 5.75em;
+    -fx-min-height: 4.5em;
+}
+
+/* A rail short of height (large text, Lock, a long status) drops the key captions and gets shorter buttons. */
+.rail.compact .rail-button {
+    -fx-min-height: 3.25em;
+    -fx-padding: 0.375em 0.25em;
+}
+
+.rail-button:hover {
+    -fx-background-color: -mb-foil;
+}
+
+.rail-button:focused {
+    -fx-background-color: -mb-green, -mb-foil;
+    -fx-background-insets: 0, 2;
+}
+
+.rail-button:selected {
+    -fx-background-color: -mb-green-tint;
+}
+
+.rail-button:selected:focused {
+    -fx-background-color: -mb-green, -mb-green-tint;
+}
+
+.rail-button .rail-label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-ink;
+}
+
+.rail-button:selected .rail-label {
+    -fx-text-fill: -mb-green-dark;
+}
+
+.rail-button:selected .icon {
+    -fx-icon-color: -mb-green-dark;
+    -fx-fill: -mb-green-dark;
+}
+
+.rail .muted {
+    -fx-font-size: 0.75em;
+}
+
+/* Keycap */
+
+.key {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 0.6875em;
+    -fx-text-fill: -mb-muted;
+    -fx-background-color: -mb-line, white;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+}
+
+/* Surfaces */
+
+.sheet {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.875em;
+    -fx-padding: 1em;
+}
+
+.receipt {
+    -fx-background-color: -mb-line, white;
+    -fx-background-insets: 0, 1;
+    -fx-padding: 1em;
+}
+
+.receipt .label, .receipt .text {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.hint {
+    -fx-border-color: -mb-line;
+    -fx-border-style: segments(6, 4);
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-padding: 1em;
+    -fx-text-fill: -mb-muted;
+}
+
+.hint .label {
+    -fx-text-fill: -mb-muted;
+}
+
+.drag-over {
+    -fx-border-color: -mb-green;
+    -fx-border-style: segments(6, 4);
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-background-color: -mb-green-tint;
+    -fx-background-radius: 0.75em;
+}
+
+/* Open bills */
+
+.bill-chip {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 999;
+    -fx-padding: 0 0.25em 0 1em;
+}
+
+.bill-chip:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+}
+
+.bill-chip:selected .label {
+    -fx-text-fill: -mb-green-dark;
+}
+
+.bill-chip-close {
+    -fx-background-color: transparent;
+    -fx-background-radius: 999;
+    -fx-min-width: 2.25em;
+    -fx-min-height: 2.25em;
+    -fx-padding: 0;
+}
+
+.bill-chip-close:hover {
+    -fx-background-color: -mb-red-tint;
+}
+
+/* Bill lines */
+
+.stepper .button {
+    -fx-min-width: 2.75em;
+    -fx-padding: 0;
+}
+
+.line-qty {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-alignment: center;
+    -fx-min-width: 4em;
+}
+
+.line-discount {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.line-remove {
+    -fx-background-color: transparent;
+}
+
+.line-remove:hover {
+    -fx-background-color: -mb-red-tint;
+}
+
+/* Money */
+
+.money {
+    -fx-alignment: baseline-right;
+    -fx-spacing: 0;
+}
+
+.money .sign, .money .rupee {
+    -fx-font-family: "Atkinson Hyperlegible Next";
+}
+
+.money .digits {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.amount-due .rupee, .amount-due .sign {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.amount-due .digits {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+}
+
+/* Tags and messages */
+
+.rx-tag {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.75em;
+}
+
+.expiry-soon {
+    -fx-text-fill: -mb-amber;
+    -fx-background-color: -mb-amber-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+}
+
+.message {
+    -fx-wrap-text: true;
+    -fx-padding: 0.5em 0.75em;
+    -fx-background-radius: 0.5em;
+}
+
+.message.ok {
+    -fx-text-fill: -mb-green-dark;
+    -fx-background-color: -mb-green-tint;
+}
+
+.message.error {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+}
+
+.missing, .missing:focused {
+    -fx-border-color: -mb-red;
+    -fx-border-width: 2;
+    -fx-border-radius: 0.5em;
+}
+
+.counter-cell {
+    -fx-text-fill: -mb-muted;
+}
+
+.bills-table .table-row-cell {
+    -fx-cell-size: 2.75em;
+}
+
+.bills-table .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.5em;
+}
+
+.bills-table .money {
+    -fx-alignment: center-left;
+}
+
+/* Icons */
+
+.icon {
+    -fx-icon-color: -mb-muted;
+    -fx-icon-size: 18;
+    -fx-fill: -mb-muted;
+}
+
+.large-text .icon {
+    -fx-icon-size: 22;
+}
+
+/* Lists and tables */
+
+.list-view, .table-view {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.5em;
+}
+
+.list-cell:filled:selected, .table-row-cell:filled:selected {
+    -fx-background-color: -mb-green-tint;
+}
+
+.list-cell:filled:selected .label, .table-row-cell:filled:selected .text {
+    -fx-text-fill: -mb-ink;
+    -fx-fill: -mb-ink;
+}
+
+/* Billing screen */
+
+.mono {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+}
+
+.billing-pane {
+    -fx-padding: 0.75em 1em 1em 1em;
+}
+
+.open-bills-bar {
+    -fx-padding: 0 0 0.75em 0;
+}
+
+.bill-chip.current {
+    -fx-background-color: -mb-green, -mb-green-tint;
+}
+
+.bill-chip-button, .bill-chip-button:hover, .bill-chip-button:selected, .bill-chip-button:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0 0.25em 0 0;
+    -fx-min-height: 2.5em;
+}
+
+.bill-chip.current .chip-label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-text-fill: -mb-green-dark;
+}
+
+.chip-number {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 0.75em;
+    -fx-text-fill: white;
+    -fx-background-color: -mb-muted;
+    -fx-background-radius: 999;
+    -fx-min-width: 1.75em;
+    -fx-alignment: center;
+    -fx-padding: 0.125em 0.375em;
+}
+
+.bill-chip.current .chip-number {
+    -fx-background-color: -mb-green;
+}
+
+.billing-body {
+    -fx-fill-height: true;
+}
+
+.scan-field {
+    -fx-padding: 0 0.75em 0 2.75em;
+    -fx-font-size: 1.125em;
+    -fx-min-height: 2.75em;
+}
+
+.qty-field {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-alignment: center;
+    -fx-pref-width: 4em;
+}
+
+.icon-button {
+    -fx-min-width: 2.75em;
+    -fx-padding: 0;
+}
+
+.bill-sheet {
+    -fx-spacing: 0.625em;
+}
+
+.customer-sheet {
+    -fx-pref-width: 22em;
+    -fx-min-width: 22em;
+    -fx-max-width: 22em;
+    -fx-spacing: 0.625em;
+}
+
+/* Large text on a 1366 px screen: a narrower side, so the bill keeps its columns. */
+.large-text .customer-sheet {
+    -fx-pref-width: 18.5em;
+    -fx-min-width: 18.5em;
+    -fx-max-width: 18.5em;
+}
+
+.large-text .customer-sheet .amount-due {
+    -fx-font-size: 2em;
+}
+
+/* Customer and prescription scroll when they run long; totals and Save stay put. */
+.customer-scroll, .customer-scroll > .viewport, .customer-scroll .scroll-pane-content {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.field-label {
+    -fx-font-size: 0.8125em;
+}
+
+.phone-field {
+    -fx-pref-width: 8.25em;
+}
+
+.returning {
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-size: 0.875em;
+}
+
+.returning .icon {
+    -fx-icon-color: -mb-green;
+}
+
+.totals .muted {
+    -fx-font-size: 0.9375em;
+}
+
+.keys-strip .label {
+    -fx-font-size: 0.8125em;
+}
+
+.keys-strip .key {
+    -fx-font-size: 0.6875em;
+}
+
+.button .key {
+    -fx-font-size: 0.6875em;
+}
+
+.primary .key {
+    -fx-background-color: rgba(255, 255, 255, 0.55), -mb-green-dark;
+    -fx-text-fill: white;
+}
+
+.primary .button-text {
+    -fx-text-fill: white;
+    -fx-font-weight: bold;
+}
+
+.danger .button-text {
+    -fx-text-fill: -mb-red;
+}
+
+/* Columns that must never be cut; Item takes the rest. 0 hides a column. */
+.bill-lines {
+    -mb-batch-width: 6.5em;
+    -mb-qty-width: 10.25em;
+    -mb-mrp-width: 6em;
+    -mb-discount-width: 5em;
+    -mb-amount-width: 6.5em;
+    -mb-remove-width: 3.75em;
+}
+
+/* Large text leaves no room for MRP beside the rest; it still prints on the bill and shows in search. */
+.large-text .bill-lines {
+    -mb-mrp-width: 0;
+    -mb-qty-width: 8.5em;
+    -mb-remove-width: 3em;
+}
+
+.bill-lines .table-row-cell {
+    -fx-cell-size: 3.5em;
+}
+
+.bill-lines .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.375em;
+}
+
+.bill-lines .money {
+    -fx-alignment: center-right;
+    -fx-font-size: 0.9375em;
+}
+
+.bill-lines .column-header .label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-muted;
+}
+
+.bill-lines .stepper .button, .bill-lines .line-discount, .bill-lines .line-remove {
+    -fx-min-height: 2.75em;
+    -fx-pref-height: 2.75em;
+}
+
+.bill-lines .stepper .button {
+    -fx-min-width: 2.75em;
+    -fx-pref-width: 2.75em;
+}
+
+.bill-lines .line-qty {
+    -fx-min-height: 2.75em;
+    -fx-pref-width: 3.5em;
+    -fx-min-width: 3em;
+    -fx-padding: 0 0.25em;
+}
+
+/* At 20px, 2.2em is already 44px: the floor for a finger, without the stepper crowding out the item. */
+.large-text .bill-lines .stepper .button, .large-text .bill-lines .line-remove {
+    -fx-min-width: 2.2em;
+    -fx-pref-width: 2.2em;
+}
+
+.large-text .bill-lines .stepper .button, .large-text .bill-lines .line-discount,
+.large-text .bill-lines .line-remove, .large-text .bill-lines .line-qty {
+    -fx-min-height: 2.2em;
+    -fx-pref-height: 2.2em;
+}
+
+.large-text .bill-lines .line-qty {
+    -fx-pref-width: 2.75em;
+    -fx-min-width: 2.75em;
+}
+
+.line-discount {
+    -fx-background-radius: 999;
+    -fx-padding: 0 0.75em;
+}
+
+.line-discount.discounted {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-text-fill: -mb-green-dark;
+}
+
+.line-remove {
+    -fx-min-width: 2.75em;
+    -fx-padding: 0;
+}
+
+.suggestions-popup {
+    -fx-background-color: #A9B8B2, -mb-sheet;
+}
+
+.suggestions-popup .list-view {
+    -fx-background-color: transparent;
+}
+
+.suggestions-popup .list-cell {
+    -fx-padding: 0.5em 0.75em;
+    -fx-background-color: transparent;
+    -fx-cursor: hand;
+}
+
+.suggestions-popup .list-cell:filled:hover, .suggestions-popup .list-cell:filled:selected {
+    -fx-background-color: -mb-green-tint;
+    -fx-background-radius: 0.5em;
+}
+
+.discount-picker {
+    -fx-background-color: #A9B8B2, -mb-sheet;
+}
+
+.discount-choice {
+    -fx-min-width: 3.5em;
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+}
+
+.bill-chip .money {
+    -fx-alignment: center-left;
+}
+
+/* Stock in */
+
+.stock-in-pane {
+    -fx-padding: 1em;
+}
+
+.drop-zone {
+    -fx-padding: 0.75em 1em;
+}
+
+.drop-zone .label {
+    -fx-font-size: 1.0625em;
+}
+
+.errors-list .list-cell {
+    -fx-text-fill: -mb-red;
+}
+
+/* Bills and settings */
+
+.bills-pane, .settings-pane {
+    -fx-padding: 1em;
+}
+
+/* Wide enough for a 48-character receipt line, with room for the scroll bar. */
+.bill-preview-sheet {
+    -fx-pref-width: 28em;
+    -fx-min-width: 28em;
+    -fx-max-width: 28em;
+}
+
+.bill-preview-sheet .receipt {
+    -fx-padding: 0.5em;
+}
+
+.receipt-scroll, .settings-scroll {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.receipt-line {
+    -fx-font-family: "Atkinson Hyperlegible Mono";
+    -fx-font-size: 0.78125em;
+}
+
+.settings-page {
+    -fx-padding: 0 0 1em 0;
+}
+
+.settings-bottom {
+    -fx-padding: 0.75em 0 0 0;
+}
+
+/* Counters */
+
+.shop-key {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 1.25em;
+    -fx-text-fill: -mb-ink;
+    -fx-background-color: -mb-line, white;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 0.5em;
+    -fx-padding: 0.375em 0.75em;
+}
+
+.join-dialog {
+    -fx-padding: 1.25em;
+    -fx-background-color: -mb-foil;
+}
+
+
+/* Items */
+
+.items-pane {
+    -fx-padding: 1em;
+}
+
+.items-pack-width {
+    -mb-length: 5em;
+}
+
+.items-stock-width {
+    -mb-length: 6em;
+}
+
+.items-check-width {
+    -mb-length: 8em;
+}
+
+.batches-exp-width {
+    -mb-length: 4.5em;
+}
+
+.batches-mrp-width {
+    -mb-length: 5.5em;
+}
+
+.batches-stock-width {
+    -mb-length: 6.5em;
+}
+
+.item-detail-sheet {
+    -fx-pref-width: 30em;
+    -fx-min-width: 30em;
+    -fx-max-width: 30em;
+}
+
+/* Large text on a 1366 px screen: a narrower detail, so the list keeps its columns. */
+.large-text .item-detail-sheet {
+    -fx-pref-width: 24em;
+    -fx-min-width: 24em;
+    -fx-max-width: 24em;
+}
+
+.items-detail-scroll, .items-detail-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.item-detail {
+    -fx-padding: 0 0.75em 0 0;
+}
+
+.items-table .table-row-cell, .batches-table .table-row-cell {
+    -fx-cell-size: 2.75em;
+}
+
+.items-table .table-cell, .batches-table .table-cell {
+    -fx-alignment: center-left;
+    -fx-padding: 0.25em 0.5em;
+}
+
+.batches-table {
+    -fx-pref-height: 10em;
+    -fx-min-height: 8em;
+}
+
+.stock-tag {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+    -fx-background-radius: 0.375em;
+    -fx-padding: 0.0625em 0.5em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+}
+
+.batches-table .expired, .batches-table .below-zero {
+    -fx-text-fill: -mb-red;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.code-label {
+    -fx-font-size: 1.0625em;
+}
+
+.correct-stock-dialog {
+    -fx-padding: 1.25em;
+    -fx-background-color: -mb-foil;
+    -fx-pref-width: 34em;
+}
+
+/* Stock in: typing the bill in */
+
+.typed-form {
+    -fx-border-color: -mb-line;
+    -fx-border-width: 2;
+    -fx-border-radius: 0.75em;
+    -fx-padding: 0.75em 1em;
+}
+
+.typed-name {
+    -fx-pref-width: 14em;
+}
+
+.typed-pack {
+    -fx-pref-width: 6em;
+}
+
+.typed-batch {
+    -fx-pref-width: 7em;
+}
+
+.typed-mrp, .typed-rate, .typed-hsn {
+    -fx-pref-width: 6.5em;
+}
+
+/* The preview gives way to the form and the errors, so Import stays on screen. */
+.stock-in-pane .table-view {
+    -fx-min-height: 6em;
+}
+
+.typed-expiry, .typed-qty {
+    -fx-pref-width: 5.5em;
+}
+
+.typed-free, .typed-gst {
+    -fx-pref-width: 4.5em;
+}
+
+/* A chosen filter, mode or reason reads as chosen. */
+.items-filters .toggle-button:selected, .correct-stock-dialog .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+/* Every drop-down reads as a field, not as a chosen list row. */
+.combo-box {
+    -fx-background-color: -mb-line, -mb-sheet;
+    -fx-background-insets: 0, 1;
+}
+
+.combo-box > .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 0 0.75em;
+}
+
+.stock-in-pane .column-header .label {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 0.8125em;
+    -fx-text-fill: -mb-muted;
+}
+
+
+/* Camera: live picture beside the scan box, pack suggestions, teaching a pack */
+
+.camera-panel {
+    -fx-spacing: 0.75em;
+    -fx-padding: 0.75em;
+}
+
+.camera-preview, .teach-photo {
+    -fx-pref-width: 15em;
+    -fx-pref-height: 11.25em;
+    -fx-max-width: 15em;
+    -fx-max-height: 11.25em;
+    -fx-background-color: -mb-ink;
+    -fx-background-radius: 0.5em;
+}
+
+/* Large text: the same picture size in pixels, so the bill keeps its lines. */
+.large-text .camera-preview, .large-text .teach-photo {
+    -fx-pref-width: 12em;
+    -fx-pref-height: 9em;
+    -fx-max-width: 12em;
+    -fx-max-height: 9em;
+}
+
+.camera-message {
+    -fx-text-fill: -mb-muted;
+}
+
+.button.scan-camera {
+    -fx-min-width: 2.75em;
+    -fx-pref-width: 2.75em;
+    -fx-min-height: 2.75em;
+    -fx-padding: 0;
+    -fx-background-color: transparent;
+}
+
+.button.scan-camera:hover, .button.scan-camera:focused, .button.scan-camera.camera-on {
+    -fx-background-color: -mb-green-tint;
+    -fx-background-insets: 3;
+    -fx-background-radius: 0.5em;
+}
+
+.button.scan-camera.camera-on .icon {
+    -fx-icon-color: -mb-green-dark;
+}
+
+.pack-suggestions {
+    -fx-pref-width: 34em;
+}
+
+.pack-suggestion {
+    -fx-min-height: 4em;
+    -fx-padding: 0.5em 1em;
+    -fx-alignment: center-left;
+}
+
+.pack-suggestion-face {
+    -fx-pref-width: 30em;
+    -fx-min-width: 30em;
+}
+
+.match-strength {
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-padding: 0.125em 0.5em;
+    -fx-background-radius: 0.375em;
+}
+
+.match-strong {
+    -fx-text-fill: -mb-green-dark;
+    -fx-background-color: -mb-green-tint;
+}
+
+.match-fair {
+    -fx-text-fill: -mb-amber;
+    -fx-background-color: -mb-amber-tint;
+}
+
+.match-weak {
+    -fx-text-fill: -mb-red;
+    -fx-background-color: -mb-red-tint;
+}
+
+
+/* Payment mode beside Save */
+.pay-mode .toggle-button {
+    -fx-padding: 0 0.5em;
+}
+
+.pay-mode .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+/* Bills: Bills or Day end */
+.segmented {
+    -fx-spacing: 4;
+}
+
+.segmented .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}
+
+.day-end-scroll, .day-end-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.day-end {
+    -fx-hgap: 1.5em;
+    -fx-vgap: 0.375em;
+    -fx-padding: 0 0.5em 0.5em 0;
+}
+
+.day-end-heading {
+    -fx-padding: 0.75em 0 0 0;
+}
+
+.day-end .muted {
+    -fx-padding: 0.75em 0 0 0;
+    -fx-font-size: 0.8125em;
+}
+
+.day-end-total {
+    -fx-font-size: 1.5em;
+}
+
+/* Logins: Lock on the rail, and the lock screen */
+.lock-name {
+    -fx-font-size: 0.6875em;
+    -fx-text-fill: -mb-muted;
+    -fx-wrap-text: true;
+    -fx-text-alignment: center;
+    -fx-alignment: center;
+}
+
+.lock-screen {
+    -fx-background-color: -mb-foil;
+    -fx-padding: 2em;
+}
+
+.lock-card {
+    -fx-padding: 2em;
+}
+
+.lock-who {
+    -fx-pref-width: 30em;
+    -fx-min-width: 16em;
+}
+
+.lock-people-scroll, .lock-people-scroll > .viewport {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+
+.lock-person {
+    -fx-min-height: 3.5em;
+    -fx-min-width: 8em;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+    -fx-font-size: 1.125em;
+}
+
+.lock-person:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+}
+
+.lock-pin {
+    -fx-min-width: 15em;
+}
+
+.pin-field {
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 1.5em;
+    -fx-alignment: center;
+    -fx-max-width: 7em;
+}
+
+.pin-key {
+    -fx-min-width: 4.5em;
+    -fx-min-height: 3.25em;
+    -fx-font-family: "Atkinson Hyperlegible Mono SemiBold";
+    -fx-font-size: 1.25em;
+}
+
+
+/* Camera: the box on the picture that shows where to hold the pack */
+
+.camera-guide {
+    -fx-border-color: -mb-sheet;
+    -fx-border-width: 2;
+    -fx-border-style: segments(6, 4);
+    -fx-border-radius: 0.25em;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.6), 3, 0, 0, 0);
+}

@@ -1,0 +1,91 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout cannot fetch
+      # ("couldn't find remote ref <64-character id>"), so the commit is fetched with git itself.
+      - name: Check out the commit
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build and test (screens run on a virtual display)
+        run: xvfb-run -a mvn -B verify
+      - name: Check the camera library loads from the jar
+        run: java -cp desktop/target/dist/medbilling.jar .github/ci/CheckCameraLibrary.java
+
+  windows-app:
+    runs-on: windows-latest
+    needs: test
+    steps:
+      # This repository uses SHA-256 commit IDs, which actions/checkout cannot fetch
+      # ("couldn't find remote ref <64-character id>"), so the commit is fetched with git itself.
+      - name: Check out the commit
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          git -c http.extraheader="$auth" fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Build the jar
+        run: mvn -B -DskipTests package
+      - name: Check the camera library loads from the jar
+        run: java -cp desktop/target/dist/medbilling.jar .github/ci/CheckCameraLibrary.java
+      - name: Make the Windows app folder
+        run: >
+          jpackage --type app-image --name MedBilling --app-version 0.2.${{ github.run_number }}
+          --vendor MedBilling --description "Billing for medical stores"
+          --input desktop/target/dist --main-jar medbilling.jar
+          --main-class com.medbilling.desktop.Main --dest out
+      - name: Zip it
+        shell: pwsh
+        run: Compress-Archive -Path out/MedBilling -DestinationPath MedBilling-windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedBilling-windows
+          path: MedBilling-windows.zip
+      # The installer: Start menu and desktop shortcuts, an uninstall entry, and a fixed upgrade code, so a newer
+      # build (its version rises with every run) replaces the one installed. Data stays in %APPDATA%\MedBilling.
+      - name: Install WiX 3, which jpackage uses to make .msi files
+        shell: pwsh
+        run: |
+          choco install wixtoolset --no-progress -y
+          Get-ChildItem "${env:ProgramFiles(x86)}" -Filter "WiX Toolset v3*" |
+            ForEach-Object { "$($_.FullName)\bin" } | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - name: Make the Windows installer
+        run: >
+          jpackage --type msi --app-image out/MedBilling --name MedBilling
+          --app-version 0.2.${{ github.run_number }} --vendor MedBilling
+          --description "Billing for medical stores"
+          --win-menu --win-menu-group MedBilling --win-shortcut --win-dir-chooser
+          --win-upgrade-uuid 1e93a6e7-b2b3-4dc8-af38-bf71bcd28cc7 --dest installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MedBilling-windows-installer
+          path: installer/*.msi
