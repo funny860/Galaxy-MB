@@ -13,18 +13,22 @@ What it does:
   in Settings. Schedule H1 and X medicines ask for the prescription details the register needs. Choose Cash, UPI
   or Card before saving; the receipt says how it was paid.
 - **Camera.** A webcam reads barcodes and QR codes like a scanner, each pack once while it is in view. It can
-  also suggest which medicine a pack is from photos the shop has taught it, for packs whose code won't read.
+  also suggest which medicine a pack is from photos the shop has taught it, for packs whose code won't read. A
+  phone on the shop's Wi-Fi can be the camera too, with nothing to install on it.
 - **Receipts and stickers.** Prints to a thermal receipt printer (32 or 48 characters wide). Packs that have no
   usable barcode can get a printed sticker at stock-in, if the shop prints stickers.
 - **Stock in.** Load the distributor's invoice file (CSV or Excel), or type a paper bill in, check the rows, and
   import. Stock, batches, expiry dates and MRP are updated in one step.
 - **Items.** Correct an item's details, see its batches and barcodes, and correct a batch's stock after a count
-  or a breakage, with the reason kept.
+  or a breakage, with the reason and who made it kept.
 - **Bills.** Look up any day's bills, reprint or cancel one, and export the Schedule H1 and X register. Day end
   totals the day by payment, counter, staff and GST slab, to print or save as a spreadsheet file.
 - **Logins.** Optional: once the shop adds an owner, everyone signs in with a 4-digit PIN, and each bill records
   who made it.
 - **More than one counter.** Other PCs in the shop can join the main counter and bill from the same stock.
+- **Sync from anywhere (first version).** A shop hub on a server keeps a copy of the shop, and a laptop away from
+  the shop can join it and see and change bills, items, customers and staff.
+- **Windows and Mac.** An installer for Windows, and an app for Apple Silicon Macs.
 - **Backups.** A copy of the data is made when the app starts and when it closes, one file per day. The last
   30 days are kept.
 
