@@ -50,7 +50,8 @@ inside it too.
 3. The app is not signed yet, so the first time, Control-click MedBilling in Applications and choose **Open**,
    then **Open** again. If the Mac still won't open it, open **System Settings**, then **Privacy & Security**,
    and choose **Open Anyway** next to MedBilling.
-4. Allow the camera when the Mac asks, so the app can read barcodes and recognise packs.
+4. The first time you tap the camera button, the Mac asks to let MedBilling use the camera: choose **Allow**.
+   If the camera doesn't start then, tap the camera button again.
 
 Installing a newer build: drag it into Applications again and choose **Replace**. The shop's data in
 `~/Library/Application Support/MedBilling` is kept.
