@@ -223,6 +223,7 @@ public final class MedBillingApp extends Application implements CounterControl {
         statusTimer.stop();
         view = null;  // no status refresh once the database closes
         stopMain();
+        com.medbilling.core.vision.PhoneCameraServer.stopAll();
         stopSyncLoop();
         if (background != null) {
             background.shutdown();
