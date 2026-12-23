@@ -742,3 +742,15 @@
     -fx-padding: 1.25em;
     -fx-background-color: -mb-foil;
 }
+
+/* Payment mode beside Save */
+.pay-mode .toggle-button {
+    -fx-padding: 0 0.5em;
+}
+
+.pay-mode .toggle-button:selected {
+    -fx-background-color: -mb-green, -mb-green-tint;
+    -fx-background-insets: 0, 2;
+    -fx-text-fill: -mb-green-dark;
+    -fx-font-family: "Atkinson Hyperlegible Next SemiBold";
+}

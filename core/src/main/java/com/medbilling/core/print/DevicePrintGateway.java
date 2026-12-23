@@ -17,6 +17,14 @@ public final class DevicePrintGateway implements PrintGateway {
     }
 
     @Override
+    public void printLines(List<String> lines, ShopProfile shop) {
+        if (shop.receiptPrinter().isBlank()) {
+            throw new PrintFailedException("No receipt printer set. Choose one in Settings.");
+        }
+        PrinterOutput.sendRaw(shop.receiptPrinter(), EscPos.encode(lines));
+    }
+
+    @Override
     public void printStickers(List<StickerJob> jobs, ShopProfile shop) {
         if (shop.labelPrinter().isBlank()) {
             throw new PrintFailedException("No label printer set. Choose one in Settings.");

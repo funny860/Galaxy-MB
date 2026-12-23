@@ -12,6 +12,7 @@ import java.util.List;
 public final class FakePrintGateway implements PrintGateway {
     public final List<Bill> receipts = new ArrayList<>();
     public final List<StickerJob> stickerJobs = new ArrayList<>();
+    public final List<List<String>> reports = new ArrayList<>();
     private String failure;
 
     /** Every later call throws {@link PrintFailedException} with this message. */
@@ -25,6 +26,14 @@ public final class FakePrintGateway implements PrintGateway {
             throw new PrintFailedException(failure);
         }
         receipts.add(bill);
+    }
+
+    @Override
+    public void printLines(List<String> lines, ShopProfile shop) {
+        if (failure != null) {
+            throw new PrintFailedException(failure);
+        }
+        reports.add(List.copyOf(lines));
     }
 
     @Override
