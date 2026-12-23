@@ -11,12 +11,16 @@ import com.medbilling.core.db.Database;
 import com.medbilling.core.db.Timestamps;
 import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.staff.Staff;
+import com.medbilling.core.staff.StaffRepository;
+import com.medbilling.core.staff.StaffRole;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * Applies a change made on another counter, once. It writes with its own SQL, so nothing it applies is logged again
@@ -96,6 +100,14 @@ public final class ChangeApplier {
                                 }
                             }
                         }
+                    }
+                }
+                case "staff" -> {
+                    if (isLatest(c, change)) {
+                        JsonObject b = object(change);
+                        StaffRepository.upsert(c, new Staff(UUID.fromString(text(b, "id")), text(b, "name"),
+                                StaffRole.valueOf(text(b, "role")), text(b, "pinHash")),
+                                Boolean.parseBoolean(text(b, "removed")), at);
                     }
                 }
                 default -> throw new IllegalArgumentException("Unknown change kind " + change.kind());

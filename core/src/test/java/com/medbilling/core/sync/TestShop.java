@@ -13,6 +13,7 @@ import com.medbilling.core.db.Database;
 import com.medbilling.core.search.ProductSearch;
 import com.medbilling.core.settings.CounterRole;
 import com.medbilling.core.settings.SettingsRepository;
+import com.medbilling.core.staff.StaffRepository;
 import com.medbilling.core.stock.BatchRepository;
 import com.medbilling.core.stockin.InvoiceParser;
 import com.medbilling.core.stockin.StockInPreview;
@@ -36,6 +37,7 @@ public final class TestShop implements AutoCloseable {
     public final SettingsRepository settings;
     public final ChangeLog log;
     public final ChangeApplier applier;
+    public final StaffRepository staff;
     private final Clock clock;
 
     /** A fresh in-memory counter: counter 1 is the main counter, any other number a joined one. */
@@ -58,6 +60,7 @@ public final class TestShop implements AutoCloseable {
         settings = new SettingsRepository(db, clock);
         log = new ChangeLog(db);
         applier = new ChangeApplier(db, search);
+        staff = new StaffRepository(db, clock);
     }
 
     /** Imports the CSV as an invoice from ABC Pharma dated today. */
