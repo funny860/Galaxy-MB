@@ -48,6 +48,12 @@ public final class SyncServer {
     public static final int DISCOVERY_PORT = 47801;
     static final int BATCH = 500;
     /**
+     * Change bodies sent in one round, in characters. Pack photos are about 64 KB each once encoded, so a round
+     * counts size as well as changes: this keeps every request far under {@link #SYNC_REQUEST}, and short enough
+     * to cross slow shop Wi-Fi within the client's time limit.
+     */
+    static final int BATCH_CHARS = 2 * 1024 * 1024;
+    /**
      * The sync format these counters speak. Raise it with any change to what counters send each other, including
      * a new kind of change; counters on another number are refused, as are counters whose data has another schema.
      */
@@ -285,11 +291,12 @@ public final class SyncServer {
             }
             return null;
         });
-        List<Change> read = log.after(after, 0, BATCH);
+        ChangeLog.Page page = log.pageAfter(after, BATCH, BATCH_CHARS);
+        List<Change> read = page.changes();
         JsonObject reply = new JsonObject();
         reply.add("changes", Json.gson().toJsonTree(read.stream().filter(ch -> ch.counter() != counter).toList()));
         reply.addProperty("upTo", read.isEmpty() ? after : read.get(read.size() - 1).seq());
-        reply.addProperty("more", read.size() == BATCH);
+        reply.addProperty("more", page.more());
         return reply.toString().getBytes(UTF_8);
     }
 

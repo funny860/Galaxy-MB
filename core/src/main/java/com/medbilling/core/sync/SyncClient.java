@@ -166,26 +166,26 @@ public final class SyncClient {
         int me = settings.counterNumber();
         while (true) {
             long pushed = number(PUSHED_SEQ);
-            List<Change> own = log.madeBy(me, pushed, SyncServer.BATCH);
+            ChangeLog.Page own = log.pageMadeBy(me, pushed, SyncServer.BATCH, SyncServer.BATCH_CHARS);
             JsonObject ask = new JsonObject();
             ask.addProperty("counter", me);
             ask.addProperty("schema", db.schemaVersion());
             ask.addProperty("sync", SyncServer.SYNC_VERSION);
             ask.addProperty("after", number(PULLED_SEQ));
-            ask.add("changes", Json.gson().toJsonTree(own));
+            ask.add("changes", Json.gson().toJsonTree(own.changes()));
             JsonObject reply = json(post(http, address, "/sync", key, "sync", ask, REQUEST_TIMEOUT));
             for (Change change : Json.gson().fromJson(reply.get("changes"), Change[].class)) {
                 applier.apply(change);
             }
             long upTo = reply.get("upTo").getAsLong();
-            long sent = own.isEmpty() ? pushed : own.get(own.size() - 1).seq();
+            long sent = own.changes().isEmpty() ? pushed : own.changes().get(own.changes().size() - 1).seq();
             db.inTransaction(c -> {
                 settings.put(PULLED_SEQ, Long.toString(upTo));
                 settings.put(PUSHED_SEQ, Long.toString(sent));
                 settings.put(LAST_CONTACT, Timestamps.format(Timestamps.now(clock)));
                 return null;
             });
-            if (!reply.get("more").getAsBoolean() && own.size() < SyncServer.BATCH) {
+            if (!reply.get("more").getAsBoolean() && !own.more()) {
                 return new SyncStatus(true, lastContact(), unsentBills(), "");
             }
         }

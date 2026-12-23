@@ -100,6 +100,27 @@ class ChangeLogTest {
     }
 
     @Test
+    void aRoundOfChangesStopsAtItsSizeButAlwaysCarriesOne() {
+        for (String name : List.of("A", "B", "C")) {
+            db.inTransaction(c -> {
+                ChangeLog.record(c, TODAY.atTime(9, 0), "setting", name, ChangeLog.fields("blob", "x".repeat(1000)));
+                return null;
+            });
+        }
+        assertThat(log.pageMadeBy(1, 0, 500, 2500).changes()).extracting(Change::entity).containsExactly("A", "B");
+        assertThat(log.pageMadeBy(1, 0, 500, 2500).more()).isTrue();
+        assertThat(log.pageMadeBy(1, 0, 500, 10).changes()).extracting(Change::entity).containsExactly("A");
+        assertThat(log.pageMadeBy(1, 1, 500, 1_000_000).changes()).extracting(Change::entity)
+                .containsExactly("B", "C");
+        assertThat(log.pageMadeBy(1, 0, 3, 1_000_000).more()).isFalse();      // exactly a round's worth left
+        assertThat(log.pageMadeBy(1, 0, 2, 1_000_000).more()).isTrue();
+        assertThat(log.pageMadeBy(2, 0, 500, 2500).changes()).isEmpty();
+        assertThat(log.pageAfter(0, 500, 2500).changes()).extracting(Change::entity).containsExactly("A", "B");
+        assertThat(log.pageAfter(2, 500, 2500).changes()).extracting(Change::entity).containsExactly("C");
+        assertThat(log.pageAfter(2, 500, 2500).more()).isFalse();
+    }
+
+    @Test
     void secondCounterNumbersItsOwnBills() {
         products.save(DOLO);
         batch(batches, DOLO, "B1", "2027-08", 3020, 30);

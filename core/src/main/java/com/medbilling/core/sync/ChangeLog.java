@@ -64,6 +64,38 @@ public final class ChangeLog {
                 counter, afterSeq, limit);
     }
 
+    /** One round of changes to send: as many as fit, and whether more are waiting after them. */
+    public record Page(List<Change> changes, boolean more) {
+    }
+
+    /**
+     * Changes logged after {@code seq} by any counter: at most {@code limit} of them, with bodies of at most about
+     * {@code maxChars} characters in all, but always the first one waiting, however large.
+     */
+    public Page pageAfter(long seq, int limit, int maxChars) {
+        return fit(select("SELECT " + COLUMNS + " FROM changes WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit + 1L),
+                limit, maxChars);
+    }
+
+    /** As {@link #pageAfter}, for the changes the given counter made. */
+    public Page pageMadeBy(int counter, long afterSeq, int limit, int maxChars) {
+        return fit(select("SELECT " + COLUMNS + " FROM changes WHERE counter = ? AND seq > ? ORDER BY seq LIMIT ?",
+                counter, afterSeq, limit + 1L), limit, maxChars);
+    }
+
+    private static Page fit(List<Change> read, int limit, int maxChars) {
+        int n = 0;
+        long chars = 0;
+        while (n < read.size() && n < limit) {
+            chars += read.get(n).body().length();
+            if (n > 0 && chars > maxChars) {
+                break;
+            }
+            n++;
+        }
+        return new Page(List.copyOf(read.subList(0, n)), n < read.size());
+    }
+
     /** The newest change's seq, or 0 when nothing is logged. */
     public long lastSeq() {
         return db.query(c -> {
