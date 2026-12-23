@@ -152,6 +152,11 @@ public final class SyncClient {
                         return status;
                     } catch (NotReachable | WrongKeyException another) {
                         // not this shop's main counter
+                    } catch (SyncException another) {
+                        if (!SyncServer.NOT_JOINED.equals(another.getMessage())) {
+                            throw another;
+                        }
+                        // this shop's main counter, but this counter joined through the shop hub
                     }
                 }
                 return down(NOT_REACHABLE);

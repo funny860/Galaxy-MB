@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -249,6 +250,110 @@ class HubTest {
         assertThat(laptop.settings.get(SyncServer.HUB_SEEDED, "none")).isEqualTo("none");
         assertThat(laptop.settings.get(HubLink.ADDRESS, "none")).isEqualTo("none");
         assertThat(joinLaptop("tablet").settings.counterNumber()).isEqualTo(11);
+    }
+
+    @Test
+    void aWrongKeyIsRefusedEitherWay() throws IOException {
+        main.settings.put("counter.shop_key", ShopKey.generate());   // the hub was given the old key
+        link.turnOn(hubAddr);
+        SyncStatus s = link.syncOnce();
+        assertThat(s.connected()).isFalse();
+        assertThat(s.problem()).isEqualTo("Wrong shop key");
+        assertThat(hub.filled()).isFalse();
+        Database laptop = Database.open(dir.resolve("laptop.db"));
+        open.add(laptop);
+        assertThatThrownBy(() -> SyncClient.join(laptop, CLOCK, hubAddr, ShopKey.generate(), "Owner's laptop"))
+                .isInstanceOf(WrongKeyException.class);
+    }
+
+    @Test
+    void aHubKeepsTheShopAndItsKeyWhenItStartsAgain() throws IOException {
+        main.sell(main.dolo(), 20);
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        Path data = dir.resolve("hub");
+        hub.close();
+        hub = ShopHub.start(data, 0, null, CLOCK);
+        assertThat(hub.filled()).isTrue();
+        link.turnOn("127.0.0.1:" + hub.port());
+        main.sell(main.dolo(), 10);
+        assertThat(link.syncOnce().connected()).isTrue();
+        assertThat(hubData().bills.billsOn(TODAY)).hasSize(2);
+        assertThat(Files.list(data.resolve("backups")).toList()).hasSize(1);
+    }
+
+    @Test
+    void aHubWillNotStartWithoutTheShopKey() {
+        assertThatThrownBy(() -> ShopHub.start(dir.resolve("other-hub"), 0, null, CLOCK))
+                .isInstanceOf(SyncException.class)
+                .hasMessage("The shop hub needs the shop key the first time it starts. Start it with "
+                        + "MEDBILLING_SHOP_KEY set to the key shown on the main counter, under Settings > Counters.");
+        assertThatThrownBy(() -> ShopHub.start(dir.resolve("other-hub"), 0, "ABCD", CLOCK))
+                .hasMessage("The shop key has 16 letters and digits");
+    }
+
+    @Test
+    void aHubStartsFromTheCommandLine() {
+        try (ShopHub fromArgs = ShopHub.fromArgs(List.of("--hub", "--port", "0", "--data",
+                dir.resolve("cli-hub").toString()), Map.of("MEDBILLING_SHOP_KEY", ShopKey.display(key)), CLOCK)) {
+            assertThat(fromArgs.port()).isPositive();
+            assertThat(new SettingsRepository(fromArgs.database(), CLOCK).get("counter.shop_key", "")).isEqualTo(key);
+        }
+        assertThatThrownBy(() -> ShopHub.fromArgs(List.of("--hub", "--colour"), Map.of(), CLOCK))
+                .hasMessage("Usage: java -jar medbilling.jar --hub [--port 47800] [--data <folder>]");
+    }
+
+    @Test
+    void theShopKeepsBillingWhileTheHubIsDownAndCatchesUp() throws IOException {
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        Path data = dir.resolve("hub");
+        hub.close();
+        main.sell(main.dolo(), 10);
+        main.sell(main.dolo(), 10);
+        SyncStatus down = link.syncOnce();
+        assertThat(down).isEqualTo(new SyncStatus(false, LocalDateTime.of(2026, 12, 17, 14, 0), 2,
+                "Shop hub not reachable"));
+        hub = ShopHub.start(data, 0, null, CLOCK);
+        link.turnOn("127.0.0.1:" + hub.port());
+        assertThat(link.syncOnce().unsentBills()).isZero();
+        assertThat(hubData().bills.billsOn(TODAY)).hasSize(2);
+    }
+
+    @Test
+    void aHubThatLostItsDataIsFilledAgain() throws IOException {
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        main.sell(main.dolo(), 10);
+        link.syncOnce();
+        hub.close();
+        hub = ShopHub.start(dir.resolve("new-server"), 0, key, CLOCK);
+        link.turnOn("127.0.0.1:" + hub.port());
+        main.sell(main.dolo(), 10);
+        assertThat(link.syncOnce().connected()).isTrue();
+        assertThat(hubData().bills.billsOn(TODAY)).hasSize(2);
+        assertThat(idsOf(hubData())).isEqualTo(idsOf(main));
+    }
+
+    @Test
+    void aCounterInTheShopCannotUseTheHubDirectly() throws Exception {
+        joinInShop("c2");
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        assertThatThrownBy(() -> hubAnswers(2, 0)).hasMessage("This counter is not joined to this main counter");
+    }
+
+    @Test
+    void aLaptopInTheShopWhileTheHubIsDownWaitsForTheHub() throws IOException {
+        link.turnOn(hubAddr);
+        link.syncOnce();
+        TestShop laptop = joinLaptop("laptop");
+        hub.close();
+        hub = ShopHub.start(dir.resolve("spare"), 0, key, CLOCK);   // something for the test's end to close
+        SyncStatus s = clientOf(laptop).syncOnce();      // the main counter is on this network, but not its hub
+        assertThat(s.connected()).isFalse();
+        assertThat(s.problem()).isEqualTo("Main counter not reachable");
+        assertThat(laptop.settings.get("counter.main_address", "")).isEqualTo(hubAddr);
     }
 
     @Test
