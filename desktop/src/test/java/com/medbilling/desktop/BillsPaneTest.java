@@ -49,6 +49,7 @@ class BillsPaneTest extends ApplicationTest {
         services = Services.create(TestData.seededDb(), CLOCK, fake, Runnable::run);
         BillDraft draft = new BillDraft(services.batches(), CLOCK);
         draft.addProduct(DOLO, 10);
+        draft.setCustomer("9848011111", "Sita Devi");
         services.bills().finalizeBill(draft);
         Theme.loadFonts();
         pane = new BillsPane(services);
@@ -232,5 +233,49 @@ class BillsPaneTest extends ApplicationTest {
         assertThat(lookup(".receipt-scroll .scroll-bar").queryAllAs(ScrollBar.class))
                 .noneMatch(bar -> bar.getOrientation() == Orientation.HORIZONTAL && bar.isVisible());
         assertThat(cutIn(".bills-pane")).isEmpty();
+    }
+
+    @Test
+    void customerPhoneIsMutedAfterTheName() {
+        List<Label> labels = lookup("#billsTable .customer-cell .label").queryAllAs(Label.class).stream().toList();
+        assertThat(labels).extracting(Label::getText).containsExactly("Sita Devi", "9848011111");
+        assertThat(labels.get(1).getStyleClass()).contains("muted");
+        assertThat(labels.get(0).getStyleClass()).doesNotContain("muted");
+    }
+
+    @Test
+    void discountGivenLinesUpWithItsLabel() {
+        clickOn("#dayEndViewButton");
+        Label label = lookup("#dayEnd .label").queryAllAs(Label.class).stream()
+                .filter(l -> l.getText().equals("Discount given")).findFirst().orElseThrow();
+        MoneyLabel amount = lookup("#dayEndDiscount").query();
+        double labelBase = label.localToScene(0, label.getBaselineOffset()).getY();
+        double amountBase = amount.localToScene(0, amount.getBaselineOffset()).getY();
+        assertThat(amountBase).isCloseTo(labelBase, org.assertj.core.data.Offset.offset(1.0));
+    }
+
+    @Test
+    void emptyRowsArePlainAndFilledRowsAreNot() {
+        List<javafx.scene.control.TableRow<?>> rows = lookup("#billsTable .table-row-cell").queryAll().stream()
+                .filter(Node::isVisible).<javafx.scene.control.TableRow<?>>map(n -> (javafx.scene.control.TableRow<?>) n)
+                .toList();
+        assertThat(rows.stream().filter(r -> !r.isEmpty())).isNotEmpty()
+                .allMatch(r -> r.getBackground() != null && !r.getBackground().isEmpty());
+        assertThat(rows.stream().filter(javafx.scene.control.TableRow::isEmpty)).hasSizeGreaterThan(2)
+                .allMatch(BillsPaneTest::plain)
+                .allMatch(r -> r.getChildrenUnmodifiable().stream().allMatch(BillsPaneTest::plain));
+    }
+
+    /** No fill and no border that shows: transparent everything. */
+    static boolean plain(Node n) {
+        if (!(n instanceof javafx.scene.layout.Region r)) {
+            return true;
+        }
+        boolean fills = r.getBackground() == null || r.getBackground().getFills().stream()
+                .allMatch(f -> f.getFill().equals(javafx.scene.paint.Color.TRANSPARENT));
+        boolean borders = r.getBorder() == null || r.getBorder().getStrokes().stream()
+                .allMatch(s -> List.of(s.getTopStroke(), s.getRightStroke(), s.getBottomStroke(), s.getLeftStroke())
+                        .stream().allMatch(p -> p.equals(javafx.scene.paint.Color.TRANSPARENT)));
+        return fills && borders;
     }
 }
