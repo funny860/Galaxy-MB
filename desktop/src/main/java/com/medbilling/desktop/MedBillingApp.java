@@ -264,7 +264,13 @@ public final class MedBillingApp extends Application implements CounterControl {
                 new SettingsPane(services, counters, findAt));
         view.setOwnerOnly("settings");
         view.setOwnerOnly("items");   // where items are edited and stock is corrected
+        view.holdLockWhile(() -> services.drafts().open().stream().anyMatch(d -> !d.isEmpty()));
         view.useSession(services.session());
+        services.applier().onApplied(kinds -> {       // staff changed on another counter: who may do what changes here
+            if (kinds.contains("staff")) {
+                services.session().staffChanged();
+            }
+        });
         return view;
     }
 

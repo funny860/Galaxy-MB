@@ -280,9 +280,7 @@ public final class SyncServer {
     private byte[] sync(JsonObject request) {
         int counter = requireJoined(request);
         long after = request.get("after").getAsLong();
-        for (Change change : Json.gson().fromJson(request.get("changes"), Change[].class)) {
-            applier.apply(change);
-        }
+        applier.applyAll(List.of(Json.gson().fromJson(request.get("changes"), Change[].class)));
         db.inTransaction(c -> {
             try (PreparedStatement s = c.prepareStatement("UPDATE counters SET last_seen = ? WHERE number = ?")) {
                 s.setString(1, Timestamps.format(Timestamps.now(clock)));

@@ -8,6 +8,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import javafx.animation.Animation;
+import javafx.animation.KeyFrame;
+import javafx.animation.Timeline;
 import javafx.application.Platform;
 import javafx.event.EventHandler;
 import javafx.geometry.Insets;
@@ -26,6 +30,7 @@ import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.shape.SVGPath;
+import javafx.util.Duration;
 import org.kordamp.ikonli.feather.Feather;
 
 /** The window: a rail of screens on the left, the current screen in the middle. */
@@ -56,6 +61,9 @@ public final class MainView extends BorderPane {
     private final Set<String> ownerOnly = new HashSet<>();
     private Session session;
     private LockScreen lockScreen;
+    private BooleanSupplier billInProgress = () -> false;
+    /** While a lock waits for the bill being made, looks again every 2 seconds whether it is done. */
+    private final Timeline lockWhenFree = new Timeline(new KeyFrame(Duration.seconds(2), e -> refreshAccess()));
 
     public MainView() {
         rail.setId("rail");
@@ -80,12 +88,15 @@ public final class MainView extends BorderPane {
                 show((String) now.getUserData());
             }
         });
+        lockWhenFree.setCycleCount(Animation.INDEFINITE);
         sceneProperty().addListener((obs, old, now) -> {
             if (old != null) {
                 old.removeEventFilter(KeyEvent.KEY_PRESSED, keyFilter);
             }
             if (now != null) {
                 now.addEventFilter(KeyEvent.KEY_PRESSED, keyFilter);
+            } else {
+                lockWhenFree.stop();                              // a window replaced after joining
             }
         });
     }
@@ -119,10 +130,18 @@ public final class MainView extends BorderPane {
         }
     }
 
+    /** Shows the screen, unless it is an owner's and no owner is signed in: then the screen on show stays. */
     public void show(String id) {
         Node content = screens.get(id);
         if (content == null) {
             throw new IllegalArgumentException("No screen " + id);
+        }
+        if (!allowed(id)) {
+            ToggleButton shown = navButtons.get(current);
+            if (shown != null && !shown.isSelected()) {
+                shown.setSelected(true);
+            }
+            return;
         }
         current = id;
         if (lockScreen == null) {
@@ -149,8 +168,17 @@ public final class MainView extends BorderPane {
     }
 
     /**
+     * While this says a bill is being made here, a lock that comes from another counter waits for it: when logins
+     * are turned on there, or the person signed in here is taken off the staff list, the counter asks who is there
+     * once no bill is being made. Lock, and starting the app, ask at once.
+     */
+    public void holdLockWhile(BooleanSupplier billInProgress) {
+        this.billInProgress = billInProgress;
+    }
+
+    /**
      * Logins: a Lock button on the rail once the shop has an owner, the lock screen whenever nobody is signed in,
-     * and owner-only screens hidden from staff.
+     * and owner-only screens hidden from staff. Staff changes made on other counters count too, once they arrive.
      */
     public void useSession(Session s) {
         session = s;
@@ -176,6 +204,9 @@ public final class MainView extends BorderPane {
             }
         });
         refreshAccess();
+        if (s.loginsOn() && s.current().isEmpty()) {
+            showLockScreen();                             // at start the counter asks who is there, open bills or not
+        }
     }
 
     /**
@@ -245,6 +276,7 @@ public final class MainView extends BorderPane {
         if (lockScreen != null) {
             return;
         }
+        lockWhenFree.stop();
         lockScreen = new LockScreen(session, this::unlocked);
         setLeft(null);
         setCenter(lockScreen);
@@ -278,10 +310,22 @@ public final class MainView extends BorderPane {
                 b.setManaged(allowed(id));
             }
         }
-        if (on && session.current().isEmpty()) {
+        boolean nobody = session.current().isEmpty();
+        if (lockScreen != null) {
+            if (!on) {
+                unlocked();                               // logins were turned off on another counter
+            } else if (nobody) {
+                lockScreen.refresh();                     // names may have come or gone by sync
+            }
+        } else if (on && nobody && !billInProgress.getAsBoolean()) {
             showLockScreen();
-        } else if (lockScreen == null && current != null && !allowed(current)) {
+        } else if (current != null && !allowed(current)) {
             show(screens.keySet().iterator().next());
+        }
+        if (on && nobody && lockScreen == null && getScene() != null) {
+            lockWhenFree.play();                          // the lock waits for the bill being made
+        } else {
+            lockWhenFree.stop();
         }
     }
 

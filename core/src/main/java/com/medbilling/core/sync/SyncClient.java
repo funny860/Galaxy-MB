@@ -174,9 +174,7 @@ public final class SyncClient {
             ask.addProperty("after", number(PULLED_SEQ));
             ask.add("changes", Json.gson().toJsonTree(own.changes()));
             JsonObject reply = json(post(http, address, "/sync", key, "sync", ask, REQUEST_TIMEOUT));
-            for (Change change : Json.gson().fromJson(reply.get("changes"), Change[].class)) {
-                applier.apply(change);
-            }
+            applier.applyAll(List.of(Json.gson().fromJson(reply.get("changes"), Change[].class)));
             long upTo = reply.get("upTo").getAsLong();
             long sent = own.changes().isEmpty() ? pushed : own.changes().get(own.changes().size() - 1).seq();
             db.inTransaction(c -> {

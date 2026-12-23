@@ -21,6 +21,9 @@ import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -191,6 +194,24 @@ class SyncTest {
         assertThatThrownBy(() -> SyncClient.join(c2db, CLOCK, addr, key, "C"))
                 .hasMessage("This shop already has 9 counters");
         assertThat(new SettingsRepository(c2db, CLOCK).counterRole()).isEqualTo(CounterRole.STANDALONE);
+    }
+
+    @Test
+    void bothSidesOfASyncRoundHearThatStaffChanged() {   // so each counter's window can ask who is there
+        joinC2();
+        List<Set<String>> onC2 = new CopyOnWriteArrayList<>();
+        List<Set<String>> onMain = new CopyOnWriteArrayList<>();
+        c2.applier.onApplied(onC2::add);
+        main.applier.onApplied(onMain::add);
+        main.staff.add("Asha", "2580", StaffRole.OWNER);
+        client.syncOnce();
+        assertThat(onC2).containsExactly(Set.of("staff"));
+        c2.staff.add("Ravi", "1111", StaffRole.STAFF);
+        client.syncOnce();
+        assertThat(onMain).containsExactly(Set.of("staff"));
+        client.syncOnce();                                     // nothing new either way: nobody is told
+        assertThat(onC2).hasSize(1);
+        assertThat(onMain).hasSize(1);
     }
 
     @Test

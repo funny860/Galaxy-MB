@@ -19,7 +19,9 @@ import com.medbilling.core.stock.StockException;
 import com.medbilling.core.stockin.InvoiceParser;
 import java.io.StringReader;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -91,6 +93,37 @@ class ChangeApplierTest {
             ship(one, two);
             assertThat(two.staff.ownerExists()).isFalse();
         }
+    }
+
+    @Test
+    void aRoundOfChangesTellsTheCounterOnceWhatKindsArrived() {   // so a counter sees staff changed elsewhere
+        List<Set<String>> told = new ArrayList<>();
+        c2.applier.onApplied(told::add);
+        main.importInvoice("INV-1", DOLO_CSV);
+        main.staff.add("Asha", "2580", StaffRole.OWNER);
+        main.staff.add("Ravi", "1111", StaffRole.STAFF);
+        assertThat(c2.applier.applyAll(main.log.after(0, 0, 100))).isEqualTo(main.log.after(0, 0, 100).size());
+        assertThat(told).hasSize(1);
+        assertThat(told.get(0)).contains("purchase", "staff");
+        assertThat(c2.applier.applyAll(main.log.after(0, 0, 100))).isZero();      // nothing new: nobody is told
+        assertThat(told).hasSize(1);
+        Staff mohan = main.staff.add("Mohan", "4321", StaffRole.STAFF);
+        Change added = main.log.after(0, 0, 100).stream().filter(c -> c.entity().equals(mohan.id().toString()))
+                .findFirst().orElseThrow();
+        assertThat(c2.applier.apply(added)).isTrue();                              // one change on its own too
+        assertThat(told).containsExactly(told.get(0), Set.of("staff"));
+    }
+
+    @Test
+    void whatWasAppliedIsToldEvenWhenALaterChangeFails() {   // the staff change is in; the round is pulled again
+        List<Set<String>> told = new ArrayList<>();
+        c2.applier.onApplied(told::add);
+        main.staff.add("Asha", "2580", StaffRole.OWNER);
+        Change asha = main.log.after(0, 0, 100).get(0);
+        Change unknown = new Change(0, java.util.UUID.randomUUID(), 1, "no-such-kind", "x", "{}", asha.createdAt());
+        assertThatThrownBy(() -> c2.applier.applyAll(List.of(asha, unknown)))
+                .hasMessage("Unknown change kind no-such-kind");
+        assertThat(told).containsExactly(Set.of("staff"));
     }
 
     @Test
