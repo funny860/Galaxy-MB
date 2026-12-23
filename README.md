@@ -137,6 +137,58 @@ Each counter keeps billing when the network is down, and catches up when it is b
 counter, like `26-27/C2-000001`, so they never clash. Stock in, the shop's details and the open-bill time are set
 on the main counter.
 
+## Shop hub (sync from anywhere)
+
+The shop hub is a copy of the shop on a server on the internet, like a counter that never sells. The main counter
+keeps it up to date with every counter's changes, and a laptop away from the shop joins the hub the way a counter
+joins the main counter. On the laptop, bills, day end, items, stock corrections, customers and staff then work as on
+any other counter, and changes travel both ways through the hub.
+
+**Run the hub on a server.** Any rented Linux server with Java 21 will do. Open TCP port 47800 to the internet in the
+server's firewall. Start the hub with the shop key shown on the main counter, under **Settings**, **Counters**:
+
+```bash
+MEDBILLING_SHOP_KEY=ABCD-EFGH-JKLM-NPQR java -jar medbilling.jar --hub --port 47800 --data /var/lib/medbilling
+```
+
+Or with Docker, from this folder:
+
+```bash
+docker build -t medbilling-hub .
+docker run -d --name medbilling-hub --restart unless-stopped -p 47800:47800 -v medbilling-hub:/var/lib/medbilling -e MEDBILLING_SHOP_KEY=ABCD-EFGH-JKLM-NPQR medbilling-hub
+```
+
+The hub keeps the key in its data folder, so it is needed again only when the main counter makes a new one. The hub
+keeps a copy of its data each day in its `backups` folder, for 30 days.
+
+**Connect the main counter.** On the main counter, open **Settings**. Under **Counters**, with **Let other counters
+join** ticked, type the hub's address (for example `hub.example.com`; add `:port` if it isn't 47800) and tick **Sync
+with the shop hub**. The first time, the main counter sends the hub a copy of the shop. From then on it swaps changes
+with the hub every few seconds, and says there whether it is in sync. Billing never waits for the hub: when the
+internet is down, changes wait on the main counter and go when it is back.
+
+**Join from a laptop.** Install MedBilling on the laptop, open **Settings**, choose **Join a main counter**, type the
+hub's address and the shop key, name the laptop and choose **Join**. Laptops get counter numbers from 10 up, so their
+bills are numbered like `26-27/C10-000001`.
+
+**Keep it safe.** The shop key is the only secret. Everything the counters, the hub and laptops send each other is
+sealed with it, and anything sealed with another key is refused. The hub holds the key and a full copy of the shop's
+data on its disk, as a counter does, so whoever controls the server can read the shop's data: rent it from someone you
+trust and keep its logins to yourself. If the key gets out, choose **Change key** on the main counter, start the hub
+again with the new key, and type it on each counter and laptop.
+
+Not done yet:
+
+- Stock in and the shop's details are still set on the main counter only, as on any joined counter.
+- The main counter lists only the counters in the shop, not the laptops that joined through the hub.
+- A laptop whose hub is out of reach says "Main counter not reachable".
+- If the hub loses its data, the main counter fills it again by itself, but each laptop must join again from a fresh
+  install, and changes it had not sent are lost.
+- A counter that joined the main counter can't move to the hub; to use it away from the shop, join the hub from a
+  fresh install.
+- A shop whose data is over 512 MB can't fill a hub yet.
+- The hub has been tried on one machine only, not yet on a real server on the internet.
+
 ## Camera
 
 Plug in a webcam and tap the camera button at the left end of the scan box in Billing. Hold one pack at a time
