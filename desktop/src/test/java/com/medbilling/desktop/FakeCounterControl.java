@@ -1,6 +1,7 @@
 package com.medbilling.desktop;
 
 import com.medbilling.core.sync.CounterInfo;
+import com.medbilling.core.sync.SyncStatus;
 import java.io.IOException;
 import java.util.List;
 
@@ -10,6 +11,8 @@ public final class FakeCounterControl implements CounterControl {
     public boolean stopped;
     public boolean joined;
     public List<CounterInfo> counters = List.of();
+    public SyncStatus hubStatus;
+    public int hubChanges;
 
     @Override
     public void startMain() throws IOException {
@@ -29,5 +32,15 @@ public final class FakeCounterControl implements CounterControl {
     @Override
     public void joined() {
         joined = true;
+    }
+
+    @Override
+    public SyncStatus hubStatus() {
+        return hubStatus;
+    }
+
+    @Override
+    public void hubChanged() {
+        hubChanges++;
     }
 }

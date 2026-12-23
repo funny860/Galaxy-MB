@@ -6,6 +6,7 @@ import com.medbilling.core.print.DevicePrintGateway;
 import com.medbilling.core.print.PrintGateway;
 import com.medbilling.core.staff.StaffRepository;
 import com.medbilling.core.sync.CounterInfo;
+import com.medbilling.core.sync.HubLink;
 import com.medbilling.core.sync.SyncClient;
 import com.medbilling.core.sync.SyncServer;
 import com.medbilling.core.sync.SyncStatus;
@@ -56,6 +57,9 @@ public final class MedBillingApp extends Application implements CounterControl {
     private MainView view;
     private SyncServer server;
     private ScheduledExecutorService syncLoop;
+    private ScheduledExecutorService hubLoop;
+    private HubLink hubLink;
+    private volatile SyncStatus lastHubSync;
     private AppLock appLock;
 
     @Override
@@ -162,16 +166,70 @@ public final class MedBillingApp extends Application implements CounterControl {
         SyncServer started = new SyncServer(db, services.applier(), services.changes(), services.settings(), clock);
         started.start(SyncServer.HTTP_PORT, SyncServer.DISCOVERY_PORT);
         server = started;
+        startHubLoop();
         Platform.runLater(this::showStatus);
     }
 
     @Override
     public void stopMain() {
+        stopHubLoop();
         if (server != null) {
             server.stop();
             server = null;
         }
         Platform.runLater(this::showStatus);
+    }
+
+    @Override
+    public SyncStatus hubStatus() {
+        return lastHubSync;
+    }
+
+    @Override
+    public void hubChanged() {
+        lastHubSync = null;
+        if (hubLoop != null) {
+            hubLoop.execute(this::syncWithHub);
+        }
+    }
+
+    /** While this is the main counter, swaps changes with the shop hub every few seconds when that is turned on. */
+    private void startHubLoop() {
+        hubLink = new HubLink(db, services.applier(), services.changes(), services.settings(), clock);
+        hubLoop = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "medbilling-hub");
+            t.setDaemon(true);
+            return t;
+        });
+        hubLoop.scheduleWithFixedDelay(this::syncWithHub, 0, 5, TimeUnit.SECONDS);
+    }
+
+    private void syncWithHub() {
+        HubLink link = hubLink;
+        if (link == null || !link.isOn()) {
+            lastHubSync = null;
+            return;
+        }
+        try {
+            lastHubSync = link.syncOnce();
+        } catch (RuntimeException e) {             // never let one failure end the loop
+            lastHubSync = new SyncStatus(false, null, 0, "Sync with the shop hub failed: " + e.getMessage());
+        }
+    }
+
+    private void stopHubLoop() {
+        if (hubLoop == null) {
+            return;
+        }
+        hubLoop.shutdownNow();
+        try {
+            hubLoop.awaitTermination(3, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        hubLoop = null;
+        hubLink = null;
+        lastHubSync = null;
     }
 
     @Override
