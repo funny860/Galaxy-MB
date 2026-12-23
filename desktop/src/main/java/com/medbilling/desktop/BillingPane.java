@@ -1159,8 +1159,8 @@ public final class BillingPane extends BorderPane implements LineActions {
             if (alsoInView != null) {
                 String added = productOf(usedResult).flatMap(services.products()::findById).map(Product::name)
                         .orElse("one pack");
-                cameraPanel.note("Two medicines were in view at once, so only " + added + " was added. To add "
-                        + alsoInView + ", take both packs away, then show it on its own.", "error");
+                cameraPanel.note("Two medicines were in view, so only " + added + " was added. Take both away, "
+                        + "then show " + alsoInView + " on its own.", "error");
             }
         } catch (RuntimeException e) {
             error(e.getMessage());

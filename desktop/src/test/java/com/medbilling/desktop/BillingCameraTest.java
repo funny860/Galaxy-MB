@@ -154,12 +154,14 @@ class BillingCameraTest extends ApplicationTest {
         clickOn("#cameraButton");
         camera.show(onCounter(code(BarcodeFormat.QR_CODE, QR_LINK, 240, 240)));
         waitUntil(() -> lookup("#cameraMessage").queryLabeled().getText().equals(CameraPanel.NOT_A_PACK_CODE));
+        pause(300);
         assertThat(ScreenChecks.cutIn(List.of(lookup("#cameraPanel").query()))).isEmpty();
         camera.show(new BufferedImage(640, 480, BufferedImage.TYPE_INT_RGB));
         pause(1_600);
         camera.show(onCounter(code(BarcodeFormat.EAN_13, "8901234567890", 360, 140),
                 code(BarcodeFormat.CODE_128, "MB0000003", 300, 120)));
         waitUntil(() -> lookup("#cameraMessage").queryLabeled().getText().startsWith("Two medicines"));
+        pause(300);                                            // the panel takes its new height on the next pulse
         assertThat(ScreenChecks.cutIn(List.of(lookup("#cameraPanel").query()))).isEmpty();
         Labeled save = lookup("#saveButton").queryAs(Labeled.class);
         assertThat(save.localToScene(save.getBoundsInLocal()).getMaxY()).isLessThanOrEqualTo(768);
