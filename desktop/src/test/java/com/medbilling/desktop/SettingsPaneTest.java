@@ -41,6 +41,33 @@ class SettingsPaneTest extends ApplicationTest {
     }
 
     @Test
+    void titleAndSaveSitInsideOneSheetLikeStockIn() {
+        WaitForAsyncUtils.waitForFxEvents();
+        Node title = lookup(".title").match((Labeled l) -> "Settings".equals(l.getText())).query();
+        Node sheet = title.getParent();
+        assertThat(sheet.getStyleClass()).as("the title sits in a white sheet").contains("sheet");
+        assertThat(inside(lookup(".settings-scroll").query(), sheet)).as("the groups are in that sheet").isTrue();
+        assertThat(inside(lookup("#saveSettingsButton").query(), sheet)).as("Save is in that sheet").isTrue();
+        javafx.geometry.Bounds t = title.localToScene(title.getBoundsInLocal());
+        assertThat(t.getMinX()).as("2em in, as Stock in's title").isCloseTo(32, org.assertj.core.data.Offset.offset(1.0));
+        assertThat(t.getMinY()).as("2em down, as Stock in's title").isCloseTo(32, org.assertj.core.data.Offset.offset(1.0));
+        javafx.geometry.Bounds save = lookup("#saveSettingsButton").query().localToScene(
+                lookup("#saveSettingsButton").query().getBoundsInLocal());
+        javafx.geometry.Bounds s = sheet.localToScene(sheet.getBoundsInLocal());
+        assertThat(s.getMaxY() - save.getMaxY()).as("Save at the bottom of the sheet").isCloseTo(16,
+                org.assertj.core.data.Offset.offset(1.0));
+    }
+
+    private static boolean inside(Node node, Node parent) {
+        for (Node n = node; n != null; n = n.getParent()) {
+            if (n == parent) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
     void savesShopProfile() {
         clickOn("#shopName").push(KeyCode.CONTROL, KeyCode.A).write("SAI MEDICALS");
         clickOn("#saveSettingsButton");

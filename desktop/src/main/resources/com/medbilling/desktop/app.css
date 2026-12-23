@@ -728,10 +728,6 @@
     -fx-padding: 0 0 1em 0;
 }
 
-.settings-bottom {
-    -fx-padding: 0.75em 0 0 0;
-}
-
 /* Counters */
 
 .shop-key {
@@ -1143,4 +1139,28 @@
 
 .table-row-cell:filled:selected .customer-cell .muted .text {
     -fx-fill: -mb-muted;
+}
+
+/* Polish: lock screen names, the teach / link window list, the Settings sheet */
+
+/* A name that only has keyboard focus keeps its grey edge and white fill and gets a dark ring inside: it is not
+   the green edge and green fill of a picked name. */
+.lock-person:focused {
+    -fx-background-color: -mb-line, -mb-sheet, -mb-ink, -mb-sheet;
+    -fx-background-insets: 0, 1, 4, 6;
+}
+
+.lock-person:selected:focused {
+    -fx-background-color: -mb-green, -mb-green-tint, -mb-green-dark, -mb-green-tint;
+    -fx-background-insets: 0, 2, 4, 6;
+}
+
+.link-results-empty {
+    -fx-padding: 1em;
+    -fx-text-alignment: center;
+}
+
+/* Settings: the groups keep clear of the scroll bar inside the sheet */
+.settings-page {
+    -fx-padding: 0 0.75em 1em 0;
 }
